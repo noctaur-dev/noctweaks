@@ -35,7 +35,7 @@ public final class MutationInspector implements InspectorProvider {
    private static final String[] SOURCE_LABELS = { "All", "Bitwig", "Plug-ins", "Presets", "Bitwig + Presets",
       "Bitwig + Plug-ins", "Plug-ins + Presets" };
 
-   /** Seven short rows (the options folded together), so the block stays short in the Inspector. */
+   /** Eight short rows (the options folded together), so the block stays short in the Inspector. */
    private static Object rows(BlockContext c) {
       return Rows.column(
          Rows.choice(c, "Settings", new String[] { "Off", "Keep tone", "Any" }, MutationInspector::settings,
@@ -46,7 +46,14 @@ public final class MutationInspector implements InspectorProvider {
          onOff(c, "Glitch", MutationMenu.GLITCH),
          onOff(c, "Listen", MutationMenu.LISTEN),
          Rows.choice(c, "Sources", SOURCE_LABELS, MutationInspector::sources, MutationInspector::setSources).row(),
-         Rows.text(c, "Last", () -> Mutate.lastSummary.isEmpty() ? "Right-click a track > Mutate Track" : Mutate.lastSummary));
+         Rows.text(c, "Last", () -> Mutate.lastSummary.isEmpty() ? "Right-click a track > Mutate Track" : Mutate.lastSummary),
+         Rows.choice(c, "Rate", new String[] { "–", "Good", "Not this" }, () -> Learn.lastRating, i -> {
+            if (i == 1) {
+               Learn.rate(null, 1);
+            } else if (i == 2) {
+               Learn.rate(null, -1);
+            }
+         }).row());
    }
 
    private static Object onOff(BlockContext c, String label, MutationMenu.Option o) {

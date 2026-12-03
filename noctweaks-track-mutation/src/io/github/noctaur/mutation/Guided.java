@@ -41,6 +41,20 @@ final class Guided {
    }
 
    static Limits limits(Mutate.Amount a) {
+      Limits base = baseLimits(a);
+      double[] liked = Learn.exploring() ? null : Learn.liked(a);
+      if (liked == null) {
+         return base;
+      }
+      // what you liked at this amount sets how far brightness, noise and pitch may go (within half to twice the
+      // starting limits)
+      double bright = Math.max(base.brightOct() * 0.5, Math.min(base.brightOct() * 2, liked[0] * 1.25 + 0.1));
+      double noise = Math.max(base.noise() * 0.5, Math.min(base.noise() * 2, liked[1] * 1.25 + 0.02));
+      double cents = Math.max(base.cents() * 0.5, Math.min(base.cents() * 2, liked[2] * 1.25 + 10));
+      return new Limits(base.louderDb(), base.quieterDb(), bright, noise, base.decayOct(), cents, base.pitchMayGo());
+   }
+
+   static Limits baseLimits(Mutate.Amount a) {
       return switch (a) {
          // the level is matched at the end, so louder and quieter only catch the extremes along the way
          case LIGHT -> new Limits(6, 15, 0.6, 0.08, 1.0, 35, false);
@@ -148,6 +162,34 @@ final class Guided {
       job.run();
    }
 
+   /** Of a few effects drawn, the one what was learned favours (each drawn one counts by its learned weight). */
+   static Pool.Fx choose(Random rnd, Mutate.Amount amount, java.util.function.Supplier<Pool.Fx> draw) {
+      List<Pool.Fx> some = new ArrayList<>();
+      for (int i = 0; i < 4; i++) {
+         Pool.Fx f = draw.get();
+         if (f != null && some.stream().noneMatch(x -> x.name.equals(f.name))) {
+            some.add(f);
+         }
+      }
+      if (some.isEmpty()) {
+         return null;
+      }
+      double total = 0;
+      double[] w = new double[some.size()];
+      for (int i = 0; i < w.length; i++) {
+         w[i] = Learn.effectWeight(amount, some.get(i).name);
+         total += w[i];
+      }
+      double r = rnd.nextDouble() * total;
+      for (int i = 0; i < w.length; i++) {
+         r -= w[i];
+         if (r <= 0) {
+            return some.get(i);
+         }
+      }
+      return some.get(some.size() - 1);
+   }
+
    // ------------------------------------------------------------------ the steps
 
    /** One change to the copy, which can be taken back. */
@@ -200,6 +242,7 @@ final class Guided {
     */
    private static final class Settings extends Step {
       private final Map<bDH, Object> was = new IdentityHashMap<>();
+      private Set<Object> macros;
       int moved, seen, narrowed;
 
       Settings() {
@@ -223,7 +266,7 @@ final class Guided {
          narrowed = 0;
          int[] m = { 0 }, s = { 0 };
          Set<Object> walked = Collections.newSetFromMap(new IdentityHashMap<>());
-         Set<Object> macros = Mutate.macros(r.chain);
+         macros = Mutate.macros(r.chain);
          Mutate.walk(r.chain, 0, walked, d -> Mutate.mutateDevice(d, r.amount, r.rnd, m, s, r.o.keepTone, scale(d, r.amount), was,
             macros));
          if (tries == 1) {
@@ -256,6 +299,14 @@ final class Guided {
             Mutate.restore(e.getKey(), e.getValue());
          }
          was.clear();
+      }
+
+      @Override
+      void keep(Run r) {
+         for (Map.Entry<bDH, Object> e : was.entrySet()) {
+            bDH p = e.getKey();
+            r.recipe.param(p, Mutate.shareOf(p, e.getValue()), Mutate.share(p), macros != null && macros.contains(p));
+         }
       }
 
       @Override
@@ -293,6 +344,7 @@ final class Guided {
       @Override
       void revert(Run r) {
          if (device != null) {
+            r.recipe.effect(kind, fx != null ? fx.name : Mutate.deviceName(device), fx != null ? fx.category : "note", false);
             try {
                r.chain.cfM(device);   // take it out again
             } catch (Throwable t) {
@@ -320,7 +372,7 @@ final class Guided {
       @Override
       boolean apply(Run r) {
          for (int i = 0; i < 6; i++) {
-            Pool.Fx f = Pool.pickByImpact(r.rnd, r.o.from, r.categories, impact(r.amount), r.used);
+            Pool.Fx f = choose(r.rnd, r.amount, () -> Pool.pickByImpact(r.rnd, r.o.from, r.categories, impact(r.amount), r.used));
             if (f == null) {
                return false;
             }
@@ -360,7 +412,7 @@ final class Guided {
       @Override
       boolean apply(Run r) {
          for (int i = 0; i < 6; i++) {
-            Pool.Fx f = Pool.pick(r.rnd, r.o.from, r.categories, true);
+            Pool.Fx f = choose(r.rnd, r.amount, () -> Pool.pick(r.rnd, r.o.from, r.categories, true));
             if (f == null) {
                return false;
             }
@@ -404,6 +456,12 @@ final class Guided {
          }
          for (int i = 0; i < 6; i++) {
             Catalog.Dev dev = Catalog.pick(r.rnd, r.amount.noteTier, r.o.keepTone);
+            if (dev != null && r.rnd.nextDouble() * 2 > Learn.effectWeight(r.amount, dev.name())) {
+               Catalog.Dev other = Catalog.pick(r.rnd, r.amount.noteTier, r.o.keepTone);   // one less liked: maybe another
+               if (other != null && Learn.effectWeight(r.amount, other.name()) > Learn.effectWeight(r.amount, dev.name())) {
+                  dev = other;
+               }
+            }
             if (dev == null) {
                return false;
             }
@@ -524,6 +582,7 @@ final class Guided {
       ISf chain;
       Listen.Session session;
       Hear.Sound reference;
+      Learn.Recipe recipe;
       List<Step> steps;
       int index, bounces;
       long started;
@@ -541,6 +600,8 @@ final class Guided {
 
       void start() {
          started = System.currentTimeMillis();
+         Learn.explore(rnd);
+         recipe = Learn.begin(name, amount, seed);
          try {
             xJo channel = Mutate.channel(copy);
             chain = channel == null ? null : channel.KAS();
@@ -568,6 +629,7 @@ final class Guided {
                return;
             }
             reference = sound;
+            recipe.sound("ref", sound);
             Mutation.log("Track mutation: reference for " + name + ": " + sound
                + (sound.silent() ? " (silent at middle C: only clipping is checked)" : ""), null);
             plan();
@@ -693,6 +755,10 @@ final class Guided {
                   s.keep(this);
                   return true;
                });
+               if (s instanceof Add a && a.device != null) {
+                  recipe.effect(a.kind, a.fx != null ? a.fx.name : Mutate.deviceName(a.device),
+                     a.fx != null ? a.fx.category : "note", true);
+               }
                kept.add(s.kept);
                index++;
                step();
@@ -736,6 +802,7 @@ final class Guided {
          status("matching the level");
          Mutate.later(200, () -> hear(sound -> {
             try {
+               recipe.sound("final", sound);
                if (sound != null && !sound.silent()) {
                   double delta = reference.punchDb() - sound.punchDb();
                   if (Math.abs(delta) >= 0.5) {
@@ -767,6 +834,10 @@ final class Guided {
          try {
             if (session != null) {
                session.close("Mutate Track (listening done)");
+            }
+            if (recipe != null) {
+               Learn.finish(recipe, copy, project);
+               Learn.resetRating();
             }
             String mutant = Mutate.rename(copy, list, name);
             if (mutant != null) {

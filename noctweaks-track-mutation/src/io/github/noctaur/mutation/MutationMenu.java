@@ -47,6 +47,7 @@ final class MutationMenu {
 
    static void fill(dKW sub) {
       Library.start();   // presets read in the background, ready by the time they're needed
+      Learn.load();      // and what was learned before
       List<WSA> tracks = MutationActions.current();
       for (Mutate.Amount a : Mutate.Amount.values()) {
          sub.cfM(a.label + (a.hint.isEmpty() ? "" : " (" + a.hint + ")"), () -> Mutate.start(tracks, a));
@@ -56,6 +57,16 @@ final class MutationMenu {
          for (Option o : section) {
             sub.cfM(o.label(), new Check(o));
          }
+      }
+      sub.ELS();
+      // teaching it: ratings, and examples made by hand
+      sub.cfM("Good Mutation (learn from it)", () -> Learn.rate(tracks, 1));
+      sub.cfM("Not This One (learn from it)", () -> Learn.rate(tracks, -1));
+      dKW teach = sub.Hnt("Teach by Example");
+      teach.cfM("Copy This Track to Edit by Hand", () -> Learn.teachCopy(tracks));
+      teach.ELS();
+      for (Mutate.Amount a : Mutate.Amount.values()) {
+         teach.cfM("This Edited Copy Is a Good " + a.label, () -> Learn.teach(tracks, a));
       }
       sub.ELS();
       sub.cfM("Listen to This Track (test: writes what it hears to the log)", () -> Listen.probe(tracks));

@@ -65,7 +65,7 @@ final class Mutate {
    enum Amount {
       LIGHT("Light", "close to the original", 0.35, 0.05, 0.00, 0.00, 0, 1, 0.15, 0.10, 0.25),
       MEDIUM("Medium", "", 0.55, 0.11, 0.04, 0.03, 1, 2, 0.25, 0.15, 0.35),
-      STRONG("Strong", "", 0.70, 0.19, 0.10, 0.06, 1, 3, 0.40, 0.25, 0.50),
+      STRONG("Strong", "", 0.70, 0.19, 0.10, 0.06, 1, 2, 0.40, 0.25, 0.50),
       WILD("Wild", "traces of the original", 0.95, 0.38, 0.22, 0.20, 2, 3, 0.60, 0.35, 0.70);
 
       final String label;
@@ -154,6 +154,24 @@ final class Mutate {
 
    /** Copies the track just below itself, then mutates the copy. */
    static void copy(WSA track, Amount amount, long seed) {
+      String name = name(track);
+      duplicate(track, "for a " + amount.label + " mutation (seed " + seed + ")", (made, project, list) ->
+         // let plug-ins in the copy load and report their parameters first
+         later(1500, () -> {
+            if (MutationMenu.LISTEN.on()) {
+               Guided.run(made, project, list, name, amount, seed);   // each change listened to, kept only if it fits
+            } else {
+               mutate(made, project, list, name, amount, seed);
+            }
+         }));
+   }
+
+   interface Copied {
+      void made(Object copy, g2L project, ruS list);
+   }
+
+   /** Copies the track just below itself and hands the copy over (on Bitwig's UI thread). */
+   static void duplicate(WSA track, String why, Copied then) {
       g2L project = project(track);
       if (project == null) {
          Mutation.log("Track mutation: can't find the track's project", null);
@@ -172,7 +190,7 @@ final class Mutate {
       int at = (Integer) place[1];
       Set<Object> before = snapshot(list);
       String name = name(track);
-      Runnable then = () -> {
+      Runnable found = () -> {
          Object copy = null;
          try {
             for (int i = 0; i < list.ugU(); i++) {
@@ -189,15 +207,7 @@ final class Mutate {
             Mutation.log("Track mutation: the copy of " + name + " didn't arrive", null);
             return;
          }
-         final Object made = copy;
-         // let plug-ins in the copy load and report their parameters first
-         later(1500, () -> {
-            if (MutationMenu.LISTEN.on()) {
-               Guided.run(made, project, list, name, amount, seed);   // each change listened to, kept only if it fits
-            } else {
-               mutate(made, project, list, name, amount, seed);
-            }
-         });
+         then.made(copy, project, list);
       };
       final boolean[] done = { false };
       Runnable once = () -> {
@@ -207,7 +217,7 @@ final class Mutate {
             }
             done[0] = true;
          }
-         then.run();
+         found.run();
       };
       list.cfM(new ArrayList<Object>(List.of(track)), at + 1, true, new oRV() {
          @Override
@@ -221,7 +231,56 @@ final class Mutate {
          }
       }, null);
       later(10000, once);   // in case the copy never reports back
-      Mutation.log("Track mutation: copying " + name + " for a " + amount.label + " mutation (seed " + seed + ")", null);
+      Mutation.log("Track mutation: copying " + name + " " + why, null);
+   }
+
+   /** A setting's value as a share of its range (0 to 1; a switch 0 or 1), or NaN. */
+   static double share(bDH p) {
+      try {
+         if (p instanceof EBm plugin) {
+            aL r = plugin.brP();
+            double lo = r == null ? 0 : r.wGc(), hi = r == null ? 1 : r.qoU();
+            return hi > lo ? (plugin.hUR() - lo) / (hi - lo) : Double.NaN;
+         }
+         if (p instanceof Opy num) {
+            aL r = num.jHi();
+            if (r == null || !(r.qoU() > r.wGc())) {
+               return Double.NaN;
+            }
+            return (num.iCS() - r.wGc()) / (r.qoU() - r.wGc());
+         }
+         if (p instanceof Qe onOff) {
+            return onOff.Grk() ? 1 : 0;
+         }
+      } catch (Throwable ignored) {
+      }
+      return Double.NaN;
+   }
+
+   /** A raw value {@link #value} gave, as a share of the setting's range, or NaN. */
+   static double shareOf(bDH p, Object raw) {
+      try {
+         if (raw instanceof Boolean b) {
+            return b ? 1 : 0;
+         }
+         if (!(raw instanceof Double v)) {
+            return Double.NaN;
+         }
+         aL r = p instanceof EBm plugin ? plugin.brP() : p instanceof Opy num ? num.jHi() : null;
+         double lo = r == null ? 0 : r.wGc(), hi = r == null ? 1 : r.qoU();
+         return hi > lo ? (v - lo) / (hi - lo) : Double.NaN;
+      } catch (Throwable t) {
+         return Double.NaN;
+      }
+   }
+
+   /** The device a setting belongs to (the nearest one above it), or null. */
+   static xlG owner(Object p) {
+      try {
+         return (xlG) ((com.bitwig.ramona.core.AVL) p).IwV(xlG.class);
+      } catch (Throwable t) {
+         return null;
+      }
    }
 
    static void later(long ms, Runnable r) {
@@ -629,6 +688,8 @@ final class Mutate {
          seen[0]++;
          boolean macro = macros != null && macros.contains(param);
          double chance = macro ? Math.min(0.9, 0.45 + amount.share) : amount.share * Math.min(1.5, 0.5 + scale / 2);
+         String dev = deviceName(d);
+         chance *= Learn.paramWeight(dev, name);   // what ratings and examples taught: knobs worth turning on this device
          if (rnd.nextDouble() >= Math.min(0.95, chance)) {
             continue;
          }
@@ -639,7 +700,12 @@ final class Mutate {
                   was.put(param, v);
                }
             }
-            if (move(param, name, amount, rnd, macro ? Math.max(scale, 1) * 1.5 : scale)) {
+            double sc = macro ? Math.max(scale, 1) * 1.5 : scale;
+            double learned = Learn.moveSize(dev, name);   // how far good moves of this knob went, as a share of its range
+            if (!Double.isNaN(learned) && amount.spread > 0) {
+               sc = 0.5 * sc + 0.5 * (learned / amount.spread);
+            }
+            if (move(param, name, amount, rnd, sc)) {
                moved[0]++;
             }
          } catch (Throwable t) {

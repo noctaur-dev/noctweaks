@@ -42,6 +42,23 @@ Replace or Both; Note FX; Glitch; Sources), and what the last mutation did.
   from. Presets are the presets of Bitwig's audio effects in your installed sound packages and library (read
   in the background the first time the menu opens), and your mutation presets.
 
+### Listening and learning (0.3.0)
+
+- **Listen While Mutating** (on by default): the copy is bounced once as a reference (a short middle C, far past
+  the end of the arrangement, on the copy only), then each change is made and bounced again. A change that takes
+  the sound too far for the amount (silent, clipping, pitch moved with *Keep the Tone*, much brighter or duller,
+  much noisier, choked) is taken back and something else is tried. At the end the copy's fader is set so it's as
+  loud as the original. Needs a saved project; without one it mutates without listening.
+- **Light and Medium** change the instrument's own sound, the knobs on its remote controls pages first; **Strong**
+  adds effects and sometimes note effects; **Wild** more of both.
+- **Teaching it:** *Good Mutation* / *Not This One* in the menu (or the Inspector's *Rate* row) rate the last
+  mutation, or the selected one. Deleting a mutation within a few minutes counts as a mild "not this", and knobs
+  you change on a mutation afterwards are noted. *Teach by Example > Copy This Track to Edit by Hand* makes a copy
+  for you to change yourself; then *This Edited Copy Is a Good Light/Medium/Strong/Wild* learns from what you
+  changed (it counts double). What it learns (which knobs to turn on each device and how far, which effects you
+  keep, how far the sound may move at each amount) steers later mutations; one in five ignores it, to keep finding
+  new things. It's all kept in `%LOCALAPPDATA%\NocTweaks\Track Mutation\learning.tsv`.
+
 ### Mutation presets
 
 Save any preset of a Bitwig device (an FX Grid patch, a Chain of effects...) as a `.bwpreset` into
