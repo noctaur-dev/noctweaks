@@ -2,7 +2,7 @@ package io.github.noctaur.mutation;
 
 import bitwig.obf.Bz;    // a timebase (beats) for clip edits
 import bitwig.obf.Fq;    // Bitwig's UI thread
-import bitwig.obf.eJy;   // something in a timeline's list (a clip)
+import bitwig.obf.YvI;   // something on a timeline (a clip is one)
 import bitwig.obf.RN1;   // a bounce's sample format
 import bitwig.obf.VDz;   // a track's arranger note clips
 import bitwig.obf.Yhp;   // a bounce request (where in the channel, the format, offline or real time)
@@ -200,13 +200,13 @@ final class Listen {
          }
       }
 
-      /** Takes the test note off the track again (one undo step, named {@code step}). */
+      /** Takes the test note off the track again (one undo step, named {@code step}), as Bitwig's Delete Clip does. */
       void close(String step) {
          NocUndo edit = new NocUndo();
          boolean began = false;
          try {
             began = edit.cfM(project, step);
-            clips.cfM((eJy) clip, true);   // as Bitwig's Delete Clip does
+            clips.cfM((YvI) clip, true);   // the timeline's own delete (a clip is a YvI; not the zZi callback)
          } catch (Throwable t) {
             Mutation.log("Track mutation: listening: couldn't take the test note away again (it's at beat " + (long) AT + ")", t);
          } finally {

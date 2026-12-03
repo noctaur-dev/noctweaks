@@ -29,16 +29,15 @@ final class Catalog {
     * How far a note effect goes: 1 gentle (timing, velocity, length), 2 more (strums, repeats, bouncing notes), 3 a
     * new part (arpeggios, chords from single notes). Others (routing, filters, MIDI, latches) aren't added.
     */
-   private static final Pattern TIER1 = Pattern.compile("(?i)^(humanize|randomize|note length|velocity curve|note delay|dribble)$");
-   private static final Pattern TIER2 = Pattern.compile("(?i)^(strum|note repeats|note echo|ricochet|stepwise)$");
-   private static final Pattern TIER3 = Pattern.compile("(?i)^(arpeggiator|multi-?note|harmonize|transpose map|note transpose)$");
+   private static final Pattern TIER1 = Pattern.compile("(?i)^$");   // none: the gentle ones (velocity, timing) are barely heard
+   private static final Pattern TIER2 = Pattern.compile("(?i)^(strum|note repeats|note echo|echo|ricochet)$");
+   private static final Pattern TIER3 = Pattern.compile("(?i)^(arpeggiator|multi-?note|harmonize)$");
    /** Note effects that change which notes play (left out when the mutation keeps the tone). */
    private static final Pattern TONAL = Pattern.compile("(?i)harmonize|transpose|micro-?pitch|multi-?note");
 
    /** Known here, for when no preset of them is installed. */
    private static final Map<String, String> KNOWN = Map.of(
-      "Ricochet", "0645879b-efea-4bbe-8e41-9a176247b808",
-      "Velocity Curve", "066d0065-99a4-47da-b0f7-9468ef69c1cf");
+      "Ricochet", "0645879b-efea-4bbe-8e41-9a176247b808");
 
    static int tier(String name) {
       return TIER1.matcher(name).find() ? 1 : TIER2.matcher(name).find() ? 2 : TIER3.matcher(name).find() ? 3 : 0;
@@ -47,7 +46,9 @@ final class Catalog {
    static List<Dev> noteEffects() {
       Map<String, Dev> out = new LinkedHashMap<>();
       for (Map.Entry<String, String> e : KNOWN.entrySet()) {
-         out.put(e.getKey().toLowerCase(Locale.ROOT), new Dev(UUID.fromString(e.getValue()), e.getKey(), tier(e.getKey())));
+         if (tier(e.getKey()) > 0) {
+            out.put(e.getKey().toLowerCase(Locale.ROOT), new Dev(UUID.fromString(e.getValue()), e.getKey(), tier(e.getKey())));
+         }
       }
       for (Library.Device d : Library.devices("note_to_note")) {
          int t = tier(d.name());

@@ -534,7 +534,7 @@ final class Mutate {
             continue;
          }
          seen[0]++;
-         if (rnd.nextDouble() >= amount.share * Math.min(1, 0.5 + scale / 2)) {
+         if (rnd.nextDouble() >= Math.min(0.95, amount.share * Math.min(1.5, 0.5 + scale / 2))) {
             continue;
          }
          try {
@@ -670,7 +670,7 @@ final class Mutate {
          + "learn|lock|link|sync|tempo|bpm|host|panic|reset|random|^ui\\b|zoom|page|tab|view|show)");
 
    /** Settings that set the notes' pitch: left alone when the mutation keeps the tone. */
-   private static final Pattern TONE = Pattern.compile("(?i)(tun(e|ing)|transpose|octave|semi|coarse|fine|detune|key\\s*track|^pitch$|root|scale)");
+   private static final Pattern TONE = Pattern.compile("(?i)(tun(e|ing)|transpose|octave|semi|coarse|fine|detune|key\\s*track|^pitch$|root|scale|^speed$|playback\\s*speed)");
 
    static boolean skip(String name, boolean keepTone) {
       String n = name == null ? "" : name.trim();

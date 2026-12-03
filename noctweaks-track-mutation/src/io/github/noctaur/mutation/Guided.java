@@ -93,13 +93,28 @@ final class Guided {
       if (c.flatness() - ref.flatness() > l.noise()) {
          return String.format(Locale.ROOT, "noisier (%.2f to %.2f)", ref.flatness(), c.flatness());
       }
-      if (ref.decayMs() > 20 && c.decayMs() > 20) {
-         double oct = Math.log(c.decayMs() / ref.decayMs()) / Math.log(2);
-         if (Math.abs(oct) > l.decayOct()) {
+      // a longer tail is what reverbs and delays are for: only a much shorter one (the sound choked) counts, and a
+      // longer one only for Light
+      if (ref.decayMs() > 20 && c.decayMs() > 0) {
+         double oct = Math.log(Math.max(1, c.decayMs()) / ref.decayMs()) / Math.log(2);
+         if (-oct > l.decayOct() || (amount == Mutate.Amount.LIGHT && oct > 2 * l.decayOct())) {
             return String.format(Locale.ROOT, "decay %.0f ms to %.0f ms", ref.decayMs(), c.decayMs());
          }
       }
       return null;
+   }
+
+   /**
+    * How likely a new effect of each impact is (shapes it, colours it, changes its character) for an amount: Medium
+    * keeps to gentle ones, Strong mostly colour with some character, Wild mostly character.
+    */
+   static double[] impact(Mutate.Amount a) {
+      return switch (a) {
+         case LIGHT -> new double[] { 3, 1, 0 };
+         case MEDIUM -> new double[] { 3, 2, 0 };
+         case STRONG -> new double[] { 1, 3, 2 };
+         case WILD -> new double[] { 0.3, 2, 3 };
+      };
    }
 
    // ------------------------------------------------------------------ one mutation at a time
@@ -167,29 +182,66 @@ final class Guided {
       boolean again() {
          return false;
       }
+
+      /**
+       * Before taking a change back: take back only part of it (the rest is listened to again). False when there's
+       * nothing left to narrow down.
+       */
+      boolean narrow(Run r) {
+         return false;
+      }
    }
 
-   /** The settings of every device on the copy; tried again with smaller moves when they go too far. */
+   /**
+    * The settings of every device on the copy. Light and Medium lean on the instrument (its sound is what changes);
+    * Strong and Wild move effects as much. When the result goes too far, half of the moves are taken back at a time
+    * (the other half kept) until what's left fits, so one bad setting doesn't cost all the others.
+    */
    private static final class Settings extends Step {
-      private static final double[] SCALES = { 1.0, 0.5, 0.25 };
       private final Map<bDH, Object> was = new IdentityHashMap<>();
-      int moved, seen;
+      int moved, seen, narrowed;
 
       Settings() {
          super("settings");
       }
 
+      /** How much more (or less) a device's settings move, by what it is and the amount. */
+      private static double scale(xlG d, Mutate.Amount a) {
+         boolean instrument = Mutate.kind(d) == bitwig.obf.HhZ.Hnt;
+         return switch (a) {
+            case LIGHT -> instrument ? 1.7 : 0.35;
+            case MEDIUM -> instrument ? 1.6 : 0.6;
+            case STRONG -> instrument ? 1.25 : 1.0;
+            case WILD -> 1.0;
+         };
+      }
+
       @Override
       boolean apply(Run r) {
          was.clear();
+         narrowed = 0;
          int[] m = { 0 }, s = { 0 };
-         double scale = SCALES[Math.min(Math.max(0, tries - 1), SCALES.length - 1)];
          Set<Object> walked = Collections.newSetFromMap(new IdentityHashMap<>());
-         Mutate.walk(r.chain, 0, walked, d -> Mutate.mutateDevice(d, r.amount, r.rnd, m, s, r.o.keepTone, scale, was));
+         Mutate.walk(r.chain, 0, walked, d -> Mutate.mutateDevice(d, r.amount, r.rnd, m, s, r.o.keepTone, scale(d, r.amount), was));
          moved = m[0];
          seen = s[0];
-         kept = moved + " settings" + (scale < 1 ? " (smaller moves)" : "");
+         kept = moved + " settings";
          return moved > 0;
+      }
+
+      @Override
+      boolean narrow(Run r) {
+         if (was.size() < 2 || narrowed >= 5) {
+            return false;
+         }
+         List<bDH> all = new ArrayList<>(was.keySet());
+         Collections.shuffle(all, r.rnd);
+         for (bDH p : all.subList(0, all.size() / 2)) {
+            Mutate.restore(p, was.remove(p));
+         }
+         narrowed++;
+         kept = was.size() + " settings";
+         return true;
       }
 
       @Override
@@ -202,7 +254,7 @@ final class Guided {
 
       @Override
       boolean again() {
-         return tries < SCALES.length;
+         return tries < 2;   // one fresh set of moves after everything was taken back
       }
    }
 
@@ -262,7 +314,7 @@ final class Guided {
       @Override
       boolean apply(Run r) {
          for (int i = 0; i < 6; i++) {
-            Pool.Fx f = Pool.pick(r.rnd, r.o.from, r.categories, false, Mutate.allowed(r.amount));
+            Pool.Fx f = Pool.pickByImpact(r.rnd, r.o.from, r.categories, impact(r.amount), r.used);
             if (f == null) {
                return false;
             }
@@ -535,7 +587,7 @@ final class Guided {
          if (o.change) {
             steps.add(new Settings());
          }
-         if (o.replace) {
+         if (o.replace && amount != Mutate.Amount.LIGHT) {
             int max = amount == Mutate.Amount.LIGHT ? 1 : amount.effects + 1;
             for (xlG d : Mutate.top(chain)) {
                if (steps.stream().filter(s -> s instanceof Replace).count() >= max) {
@@ -550,7 +602,12 @@ final class Guided {
             }
          }
          if (o.noteEffects) {
-            int n = amount == Mutate.Amount.WILD ? 1 + rnd.nextInt(2) : 1;
+            // note effects are for Strong and Wild: Light and Medium change the sound, not the notes
+            int n = switch (amount) {
+               case LIGHT, MEDIUM -> 0;
+               case STRONG -> rnd.nextDouble() < 0.5 ? 1 : 0;
+               case WILD -> rnd.nextDouble() < 0.5 ? 2 : 1;
+            };
             for (int i = 0; i < n; i++) {
                steps.add(new NoteEffect());
             }
@@ -564,9 +621,9 @@ final class Guided {
          if (o.addEffects) {
             int n = switch (amount) {
                case LIGHT -> 0;
-               case MEDIUM -> rnd.nextDouble() < 0.6 ? 1 : 0;
-               case STRONG -> 1;
-               case WILD -> 1 + rnd.nextInt(2);
+               case MEDIUM -> rnd.nextDouble() < 0.4 ? 1 : 0;
+               case STRONG -> rnd.nextDouble() < 0.5 ? 2 : 1;
+               case WILD -> rnd.nextDouble() < 0.5 ? 3 : 2;
             };
             for (int i = 0; i < n; i++) {
                steps.add(new Effect());
@@ -633,6 +690,14 @@ final class Guided {
                kept.add(s.kept);
                index++;
                step();
+               return;
+            }
+            String before = s.kept;
+            boolean[] narrowed = { false };
+            edit("Mutate Track (part taken back)", () -> narrowed[0] = s.narrow(this));
+            if (narrowed[0]) {
+               Mutation.log("Track mutation: " + before + " took it too far (" + why + "); trying " + s.kept, null);
+               check(s);
                return;
             }
             Mutation.log("Track mutation: " + s.kept + " took it too far (" + why + "); taken back", null);

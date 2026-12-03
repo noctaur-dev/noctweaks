@@ -456,6 +456,88 @@ final class Pool {
       return any;
    }
 
+   /**
+    * How much an effect changes a sound: 1 shapes it (EQ, dynamics, width), 2 colours it (filters, modulation, space),
+    * 3 changes its character (distortion, pitch, resonators, glitch). Bitwig's devices are rated one by one; plug-ins
+    * and presets by their category.
+    */
+   static int impact(Fx f) {
+      switch (f.name) {
+         case "Tilt", "EQ-2", "EQ-5", "EQ+", "Compressor", "Compressor+", "Dynamics", "Transient Control", "Focus",
+            "Dual Pan" -> {
+            return 1;
+         }
+         case "Comb", "Resonator Bank", "Sculpt", "Treemonster", "Bit-8", "Distortion", "Over", "Bend", "Ring-Mod",
+            "Freq Shifter", "Freq Shifter+", "Pitch Shifter", "Amp" -> {
+            return 3;
+         }
+         default -> {
+         }
+      }
+      return switch (f.category) {
+         case "eq", "dynamics", "space" -> 1;
+         case "modulation", "filter", "reverb", "delay" -> 2;
+         default -> 3;
+      };
+   }
+
+   /**
+    * An effect picked by how much it changes a sound: {@code weights[i]} is how likely an effect of impact i+1 is
+    * (0: never). Each source (Bitwig's devices, plug-ins, presets) gets an even share; a category not used yet counts
+    * double. {@code not} are names already tried.
+    */
+   static Fx pickByImpact(Random rnd, From from, Set<String> used, double[] weights, Set<String> not) {
+      List<List<Fx>> sources = new ArrayList<>();
+      if (from.bitwig()) {
+         sources.add(BITWIG);
+      }
+      if (from.plugins()) {
+         sources.add(plugins());
+      }
+      if (from.presets()) {
+         sources.add(presets());
+      }
+      List<List<Fx>> usable = new ArrayList<>();
+      List<double[]> odds = new ArrayList<>();
+      for (List<Fx> src : sources) {
+         List<Fx> ok = new ArrayList<>();
+         List<Double> w = new ArrayList<>();
+         for (Fx f : src) {
+            if (f.glitch() || (from.keepTone() && f.tonal()) || not.contains(f.name)) {
+               continue;
+            }
+            double x = weights[Math.max(0, Math.min(weights.length - 1, impact(f) - 1))];
+            if (x <= 0) {
+               continue;
+            }
+            ok.add(f);
+            w.add(used.contains(f.category) ? x : 2 * x);
+         }
+         if (!ok.isEmpty()) {
+            usable.add(ok);
+            odds.add(w.stream().mapToDouble(Double::doubleValue).toArray());
+         }
+      }
+      if (usable.isEmpty()) {
+         return null;
+      }
+      int k = rnd.nextInt(usable.size());
+      List<Fx> s = usable.get(k);
+      double[] w = odds.get(k);
+      double total = 0;
+      for (double x : w) {
+         total += x;
+      }
+      double r = rnd.nextDouble() * total;
+      for (int i = 0; i < w.length; i++) {
+         r -= w[i];
+         if (r <= 0) {
+            return s.get(i);
+         }
+      }
+      return s.get(s.size() - 1);
+   }
+
    /** An effect of the same category as a device being replaced (any category if none matches). */
    static Fx like(Random rnd, From from, String category, String not) {
       List<Fx> all = new ArrayList<>();
