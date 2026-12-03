@@ -55,6 +55,8 @@ final class MutationMenu {
             sub.cfM(o.label(), new Check(o));
          }
       }
+      sub.ELS();
+      sub.cfM("Listen to This Track (test: writes what it hears to the log)", () -> Listen.probe(tracks));
       sub.ELS();   // the framework's Repeat Last Mutation row goes below
    }
 

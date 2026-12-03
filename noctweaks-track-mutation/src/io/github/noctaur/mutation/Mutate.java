@@ -949,7 +949,7 @@ final class Mutate {
 
    // ------------------------------------------------------------------ tracks
 
-   private static g2L project(Object track) {
+   static g2L project(Object track) {
       try {
          Object d = ((WSA) track).apV();
          return d instanceof g2L g ? g : null;
@@ -1047,7 +1047,7 @@ final class Mutate {
       return s;
    }
 
-   private static xJo channel(Object track) {
+   static xJo channel(Object track) {
       try {
          if (track instanceof xJo x) {
             return x;
