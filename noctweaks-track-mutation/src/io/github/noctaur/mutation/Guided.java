@@ -42,10 +42,11 @@ final class Guided {
 
    static Limits limits(Mutate.Amount a) {
       return switch (a) {
-         case LIGHT -> new Limits(1.5, 6, 0.6, 0.08, 1.0, 35, false);
-         case MEDIUM -> new Limits(2.5, 9, 1.0, 0.15, 1.6, 50, false);
-         case STRONG -> new Limits(3.5, 14, 1.7, 0.25, 2.5, 80, true);
-         case WILD -> new Limits(5, 20, 2.6, 0.40, 4.0, 1200, true);
+         // the level is matched at the end, so louder and quieter only catch the extremes along the way
+         case LIGHT -> new Limits(6, 15, 0.6, 0.08, 1.0, 35, false);
+         case MEDIUM -> new Limits(7, 18, 1.0, 0.15, 1.6, 50, false);
+         case STRONG -> new Limits(9, 22, 1.7, 0.25, 2.5, 80, true);
+         case WILD -> new Limits(10, 26, 2.6, 0.40, 4.0, 1200, true);
       };
    }
 
@@ -58,13 +59,13 @@ final class Guided {
       if (ref == null || ref.silent()) {
          return c.peakDb() > -0.1 ? "clipping" : null;   // nothing to compare with: only keep it from clipping
       }
-      if (c.silent() || c.rmsDb() < ref.rmsDb() - 30) {
+      if (c.silent() || c.punchDb() < ref.punchDb() - 30) {
          return "silent";
       }
       if (c.peakDb() > -0.1 && ref.peakDb() <= -0.1) {
          return String.format(Locale.ROOT, "clipping (peak %.1f dB)", c.peakDb());
       }
-      double loud = c.rmsDb() - ref.rmsDb();
+      double loud = c.punchDb() - ref.punchDb();
       if (loud > l.louderDb()) {
          return String.format(Locale.ROOT, "%.1f dB louder", loud);
       }
@@ -222,7 +223,12 @@ final class Guided {
          narrowed = 0;
          int[] m = { 0 }, s = { 0 };
          Set<Object> walked = Collections.newSetFromMap(new IdentityHashMap<>());
-         Mutate.walk(r.chain, 0, walked, d -> Mutate.mutateDevice(d, r.amount, r.rnd, m, s, r.o.keepTone, scale(d, r.amount), was));
+         Set<Object> macros = Mutate.macros(r.chain);
+         Mutate.walk(r.chain, 0, walked, d -> Mutate.mutateDevice(d, r.amount, r.rnd, m, s, r.o.keepTone, scale(d, r.amount), was,
+            macros));
+         if (tries == 1) {
+            Mutation.log("Track mutation: " + macros.size() + " settings on remote controls pages (moved more often)", null);
+         }
          moved = m[0];
          seen = s[0];
          kept = moved + " settings";
@@ -646,7 +652,7 @@ final class Guided {
                   return;
                }
             }
-            finish();
+            matchLevel();
             return;
          }
          Step s = steps.get(index);
@@ -718,6 +724,45 @@ final class Guided {
          session.hear("Mutating " + name + "…", then);
       }
 
+      /**
+       * The copy's fader set so it's as loud as the original was (both heard before the fader, so this is the
+       * difference the mutation made). Bitwig's fader is a cube-law gain: dB = 60 log10(value), 1 at 0 dB.
+       */
+      private void matchLevel() {
+         if (reference == null || reference.silent()) {
+            finish();
+            return;
+         }
+         status("matching the level");
+         Mutate.later(200, () -> hear(sound -> {
+            try {
+               if (sound != null && !sound.silent()) {
+                  double delta = reference.punchDb() - sound.punchDb();
+                  if (Math.abs(delta) >= 0.5) {
+                     xJo channel = Mutate.channel(copy);
+                     bitwig.obf.Opy fader = channel.TbN().tSS();
+                     bitwig.obf.aL range = fader.jHi();
+                     double v = fader.iCS();
+                     double want = Math.max(range.wGc(), Math.min(range.qoU(), v * Math.pow(10, delta / 60)));
+                     edit("Mutate Track (level)", () -> {
+                        fader.d_(want);
+                        return true;
+                     });
+                     double got = 60 * Math.log10(want / Math.max(1e-9, v));
+                     levelDb = got;
+                     Mutation.log(String.format(Locale.ROOT, "Track mutation: level matched: fader %+.1f dB%s", got,
+                        Math.abs(got - delta) > 0.5 ? String.format(Locale.ROOT, " (wanted %+.1f dB, the fader's end)", delta) : ""), null);
+                  }
+               }
+            } catch (Throwable t) {
+               Mutation.log("Track mutation: couldn't match the level", t);
+            }
+            finish();
+         }));
+      }
+
+      private double levelDb;
+
       private void finish() {
          try {
             if (session != null) {
@@ -734,7 +779,8 @@ final class Guided {
             Mutation.log(String.format(Locale.ROOT, "Track mutation: %s mutation of %s (seed %d), listened %d times in %.1f s: %s%s",
                amount.label, name, seed, bounces, ms / 1000.0, did, back), null);
             Mutate.lastSummary = amount.label + ": " + did + (undone.isEmpty() ? "" : " (" + undone.values().stream()
-               .mapToInt(Integer::intValue).sum() + " taken back)");
+               .mapToInt(Integer::intValue).sum() + " taken back)")
+               + (Math.abs(levelDb) >= 0.5 ? String.format(Locale.ROOT, ", level %+.1f dB", levelDb) : "");
          } catch (Throwable t) {
             Mutation.log("Track mutation: finishing", t);
          } finally {

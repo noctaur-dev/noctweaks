@@ -464,6 +464,82 @@ final class Mutate {
       }
    }
 
+   /**
+    * The settings on a device's remote controls pages (its "macros": the eight knobs per page a preset's maker set
+    * up), for every device in the chain. Found through the device's pages object, a few levels down its fields.
+    */
+   static Set<Object> macros(Object chain) {
+      Set<Object> out = Collections.newSetFromMap(new IdentityHashMap<>());
+      Set<Object> walked = Collections.newSetFromMap(new IdentityHashMap<>());
+      walk(chain, 0, walked, d -> {
+         try {
+            Object pages = d.kIh();
+            List<Object> found = new ArrayList<>();
+            pages(pages, 0, Collections.newSetFromMap(new IdentityHashMap<>()), found);
+            for (Object page : found) {
+               com.bitwig.flt.document.core.master.device.vNq p = (com.bitwig.flt.document.core.master.device.vNq) page;
+               for (int i = 0; i < 16; i++) {
+                  Object slot;
+                  try {
+                     slot = p.Hnt(i);
+                  } catch (Throwable t) {
+                     break;
+                  }
+                  if (slot instanceof com.bitwig.flt.document.core.master.device.iKw k) {
+                     try {
+                        bDH target = k.LaE();
+                        if (target != null) {
+                           out.add(target);
+                        }
+                     } catch (Throwable ignored) {
+                     }
+                  }
+               }
+            }
+         } catch (Throwable ignored) {
+         }
+      });
+      return out;
+   }
+
+   private static void pages(Object o, int depth, Set<Object> seen, List<Object> out) {
+      if (o == null || depth > 3 || !seen.add(o)) {
+         return;
+      }
+      if (o instanceof com.bitwig.flt.document.core.master.device.vNq) {
+         out.add(o);
+         return;
+      }
+      if (o instanceof java.util.Collection<?> c) {
+         for (Object x : new ArrayList<Object>(c)) {
+            pages(x, depth + 1, seen, out);
+         }
+         return;
+      }
+      if (!(o instanceof com.bitwig.ramona.core.AVL) || o instanceof xlG && depth > 0) {
+         return;
+      }
+      for (Class<?> c = o.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
+         for (java.lang.reflect.Field f : c.getDeclaredFields()) {
+            if (java.lang.reflect.Modifier.isStatic(f.getModifiers()) || f.getType().isPrimitive()) {
+               continue;
+            }
+            try {
+               f.setAccessible(true);
+               Object v = f.get(o);
+               if (v instanceof Object[] arr) {
+                  for (Object x : arr) {
+                     pages(x, depth + 1, seen, out);
+                  }
+               } else {
+                  pages(v, depth + 1, seen, out);
+               }
+            } catch (Throwable ignored) {
+            }
+         }
+      }
+   }
+
    /** A device's parameters: Bitwig's devices from their definition, plug-ins from what they report. */
    static List<Object> parameters(xlG d) {
       try {
@@ -525,7 +601,24 @@ final class Mutate {
     */
    static void mutateDevice(xlG d, Amount amount, Random rnd, int[] moved, int[] seen, boolean keepTone, double scale,
       java.util.Map<bDH, Object> was) {
-      for (Object p : parameters(d)) {
+      mutateDevice(d, amount, rnd, moved, seen, keepTone, scale, was, null);
+   }
+
+   /**
+    * As above; settings in {@code macros} (the ones on the device's remote controls pages, which a preset's maker
+    * chose as the ones that shape its sound) move far more often, and further.
+    */
+   static void mutateDevice(xlG d, Amount amount, Random rnd, int[] moved, int[] seen, boolean keepTone, double scale,
+      java.util.Map<bDH, Object> was, Set<Object> macros) {
+      List<Object> params = new ArrayList<>(parameters(d));
+      if (macros != null) {   // a remote control can point at a setting deeper in the device: those count too
+         for (Object m : macros) {
+            if (m instanceof bDH && below(m, d) && !params.contains(m)) {
+               params.add(m);
+            }
+         }
+      }
+      for (Object p : params) {
          if (!(p instanceof bDH param)) {
             continue;
          }
@@ -534,7 +627,9 @@ final class Mutate {
             continue;
          }
          seen[0]++;
-         if (rnd.nextDouble() >= Math.min(0.95, amount.share * Math.min(1.5, 0.5 + scale / 2))) {
+         boolean macro = macros != null && macros.contains(param);
+         double chance = macro ? Math.min(0.9, 0.45 + amount.share) : amount.share * Math.min(1.5, 0.5 + scale / 2);
+         if (rnd.nextDouble() >= Math.min(0.95, chance)) {
             continue;
          }
          try {
@@ -544,7 +639,7 @@ final class Mutate {
                   was.put(param, v);
                }
             }
-            if (move(param, name, amount, rnd, scale)) {
+            if (move(param, name, amount, rnd, macro ? Math.max(scale, 1) * 1.5 : scale)) {
                moved[0]++;
             }
          } catch (Throwable t) {

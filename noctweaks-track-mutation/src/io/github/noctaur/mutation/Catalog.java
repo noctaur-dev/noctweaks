@@ -30,7 +30,7 @@ final class Catalog {
     * new part (arpeggios, chords from single notes). Others (routing, filters, MIDI, latches) aren't added.
     */
    private static final Pattern TIER1 = Pattern.compile("(?i)^$");   // none: the gentle ones (velocity, timing) are barely heard
-   private static final Pattern TIER2 = Pattern.compile("(?i)^(strum|note repeats|note echo|echo|ricochet)$");
+   private static final Pattern TIER2 = Pattern.compile("(?i)^(strum|note repeats|note echo|echo|ricochet|dribble)$");
    private static final Pattern TIER3 = Pattern.compile("(?i)^(arpeggiator|multi-?note|harmonize)$");
    /** Note effects that change which notes play (left out when the mutation keeps the tone). */
    private static final Pattern TONAL = Pattern.compile("(?i)harmonize|transpose|micro-?pitch|multi-?note");

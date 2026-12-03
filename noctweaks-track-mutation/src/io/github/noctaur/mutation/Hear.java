@@ -16,16 +16,16 @@ final class Hear {
    }
 
    /** The measurements of one sound. Levels in dB (full scale), times in ms, frequencies in Hz. */
-   record Sound(double seconds, double peakDb, double rmsDb, double brightHz, double flatness, double attackMs,
-         double decayMs, double pitchHz, boolean silent) {
+   record Sound(double seconds, double peakDb, double rmsDb, double punchDb, double brightHz, double flatness,
+         double attackMs, double decayMs, double pitchHz, boolean silent) {
       @Override
       public String toString() {
          if (silent) {
             return String.format(Locale.ROOT, "silent (%.1fs, peak %.1f dB)", seconds, peakDb);
          }
          return String.format(Locale.ROOT,
-            "peak %.1f dB, loudness %.1f dB, brightness %.0f Hz, noise %.2f, attack %.0f ms, decay %.0f ms, pitch %s",
-            peakDb, rmsDb, brightHz, flatness, attackMs, decayMs, pitchHz > 0 ? String.format(Locale.ROOT, "%.1f Hz", pitchHz) : "none");
+            "peak %.1f dB, loudness %.1f dB (average %.1f dB), brightness %.0f Hz, noise %.2f, attack %.0f ms, decay %.0f ms, pitch %s",
+            peakDb, punchDb, rmsDb, brightHz, flatness, attackMs, decayMs, pitchHz > 0 ? String.format(Locale.ROOT, "%.1f Hz", pitchHz) : "none");
       }
    }
 
@@ -92,7 +92,7 @@ final class Hear {
       }
       double peakDb = db(peak);
       if (peak < 1e-4) {   // -80 dB
-         return new Sound(seconds, peakDb, -120, 0, 0, 0, 0, 0, true);
+         return new Sound(seconds, peakDb, -120, -120, 0, 0, 0, 0, 0, true);
       }
       // the level every 5 ms
       int hop = Math.max(1, rate / 200);
@@ -136,6 +136,17 @@ final class Hear {
          count++;
       }
       double rmsDb = db(Math.sqrt(sum / Math.max(1, count)));
+      // how loud it sounds: the loudest 300 ms (a tail doesn't pull it down the way it pulls the average)
+      int win = Math.max(1, 60);
+      double best = 0, run = 0;
+      for (int f = 0; f < frames; f++) {
+         run += env[f] * env[f];
+         if (f >= win) {
+            run -= env[f - win] * env[f - win];
+         }
+         best = Math.max(best, run / Math.min(f + 1, win));
+      }
+      double punchDb = db(Math.sqrt(best));
       // brightness and noise from the spectrum, averaged over the sound
       int size = 2048;
       double[] re = new double[size], im = new double[size];
@@ -170,7 +181,7 @@ final class Hear {
       double brightHz = weightSum > 0 ? centroidSum / weightSum : 0;
       double flatness = windows > 0 ? flatSum / windows : 0;
       double pitchHz = pitch(x, rate, Math.min(x.length - 1, (loudestAt + 4) * hop));
-      return new Sound(seconds, peakDb, rmsDb, brightHz, flatness, attackMs, decayMs, pitchHz, false);
+      return new Sound(seconds, peakDb, rmsDb, punchDb, brightHz, flatness, attackMs, decayMs, pitchHz, false);
    }
 
    /** The pitch around a point (autocorrelation, 30 Hz to 2 kHz), or 0 when there's none clear. */
