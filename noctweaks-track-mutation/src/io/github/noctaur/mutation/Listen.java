@@ -2,7 +2,7 @@ package io.github.noctaur.mutation;
 
 import bitwig.obf.Bz;    // a timebase (beats) for clip edits
 import bitwig.obf.Fq;    // Bitwig's UI thread
-import bitwig.obf.Ob;    // something on a timeline (a clip)
+import bitwig.obf.eJy;   // something in a timeline's list (a clip)
 import bitwig.obf.RN1;   // a bounce's sample format
 import bitwig.obf.VDz;   // a track's arranger note clips
 import bitwig.obf.Yhp;   // a bounce request (where in the channel, the format, offline or real time)
@@ -107,9 +107,10 @@ final class Listen {
          boolean began = false;
          try {
             began = edit.cfM(project, step);
-            Bz beats = (Bz) project.EV().iAj();
-            clip = clips.FzB(AT, AT + LENGTH);
-            clip.MRY(n1.cfM(0.0, NOTE, VELOCITY), 0, KEY, beats);   // channel 0, middle C
+            // a clip from AT, LENGTH beats long, put on the track's timeline (FzB(start, length) alone only makes
+            // one), then the note in it: channel 0, middle C
+            clip = clips.FzB(AT, LENGTH, (Bz) project.EV().iAj());
+            clip.MRY(n1.cfM(0.0, NOTE, VELOCITY), 0, KEY, (Bz) project.EV().x3t());
          } catch (Throwable t) {
             Mutation.log("Track mutation: listening: couldn't put the test note on the track", t);
          } finally {
@@ -205,7 +206,7 @@ final class Listen {
          boolean began = false;
          try {
             began = edit.cfM(project, step);
-            clips.MRY((Ob) clip);
+            clips.cfM((eJy) clip, true);   // as Bitwig's Delete Clip does
          } catch (Throwable t) {
             Mutation.log("Track mutation: listening: couldn't take the test note away again (it's at beat " + (long) AT + ")", t);
          } finally {

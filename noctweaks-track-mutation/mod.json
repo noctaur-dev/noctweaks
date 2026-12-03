@@ -3,7 +3,7 @@
   "mod": {
     "id": "noctweaks-track-mutation",
     "name": "Track Mutation",
-    "version": "0.2.0-dev.7",
+    "version": "0.2.0-dev.8",
     "author": "noctaur",
     "description": "Right-click a track (its header in the arranger, mixer or device panel) > Mutate Track: makes a copy of the track and mutates it, from Light (close to the original) to Wild (traces of the original, its own sound). It nudges the settings of every device on the track, Bitwig's and your plug-ins alike, and can add new effects from Bitwig's devices and your plug-ins. The original track is never changed. Experimental.",
     "area": "Arranger",

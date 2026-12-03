@@ -183,7 +183,7 @@ final class Guided {
       boolean apply(Run r) {
          was.clear();
          int[] m = { 0 }, s = { 0 };
-         double scale = SCALES[Math.min(tries, SCALES.length - 1)];
+         double scale = SCALES[Math.min(Math.max(0, tries - 1), SCALES.length - 1)];
          Set<Object> walked = Collections.newSetFromMap(new IdentityHashMap<>());
          Mutate.walk(r.chain, 0, walked, d -> Mutate.mutateDevice(d, r.amount, r.rnd, m, s, r.o.keepTone, scale, was));
          moved = m[0];
