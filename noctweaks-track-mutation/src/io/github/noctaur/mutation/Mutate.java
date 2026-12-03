@@ -153,7 +153,7 @@ final class Mutate {
    }
 
    /** Copies the track just below itself, then mutates the copy. */
-   private static void copy(WSA track, Amount amount, long seed) {
+   static void copy(WSA track, Amount amount, long seed) {
       g2L project = project(track);
       if (project == null) {
          Mutation.log("Track mutation: can't find the track's project", null);
@@ -191,7 +191,13 @@ final class Mutate {
          }
          final Object made = copy;
          // let plug-ins in the copy load and report their parameters first
-         later(1500, () -> mutate(made, project, list, name, amount, seed));
+         later(1500, () -> {
+            if (MutationMenu.LISTEN.on()) {
+               Guided.run(made, project, list, name, amount, seed);   // each change listened to, kept only if it fits
+            } else {
+               mutate(made, project, list, name, amount, seed);
+            }
+         });
       };
       final boolean[] done = { false };
       Runnable once = () -> {
@@ -218,7 +224,7 @@ final class Mutate {
       Mutation.log("Track mutation: copying " + name + " for a " + amount.label + " mutation (seed " + seed + ")", null);
    }
 
-   private static void later(long ms, Runnable r) {
+   static void later(long ms, Runnable r) {
       new java.util.Timer(true).schedule(new java.util.TimerTask() {
          @Override
          public void run() {
@@ -229,7 +235,7 @@ final class Mutate {
 
    // ------------------------------------------------------------------ mutate
 
-   private static void mutate(Object copy, g2L project, ruS list, String name, Amount amount, long seed) {
+   static void mutate(Object copy, g2L project, ruS list, String name, Amount amount, long seed) {
       Random rnd = new Random(seed);
       int[] moved = { 0 }, seen = { 0 }, devices = { 0 };
       List<String> added = new ArrayList<>();
@@ -319,12 +325,12 @@ final class Mutate {
       lastSummary = amount.label + ": " + moved[0] + " settings" + (added.isEmpty() ? "" : ", added " + String.join(", ", added));
    }
 
-   private interface DeviceVisitor {
+   interface DeviceVisitor {
       void visit(xlG device);
    }
 
    /** Every device in a chain, and in the chains and layers inside its devices. */
-   private static void walk(Object o, int depth, Set<Object> walked, DeviceVisitor visit) {
+   static void walk(Object o, int depth, Set<Object> walked, DeviceVisitor visit) {
       if (o == null || depth > 12 || !walked.add(o)) {
          return;
       }
@@ -359,7 +365,7 @@ final class Mutate {
     * among the device's own fields, keeping only what sits inside this device (its nearest device above is this
     * one), so a reference to another track's device is never followed.
     */
-   private static List<Object> inside(xlG d) {
+   static List<Object> inside(xlG d) {
       List<Object> out = new ArrayList<>();
       Set<Object> seen = Collections.newSetFromMap(new IdentityHashMap<>());
       seen.add(d);
@@ -371,7 +377,7 @@ final class Mutate {
     * Looks through an object's fields for chains and devices inside {@code d}; objects between (a layer list, a
     * slot) are looked through too, a few levels down.
     */
-   private static void fields(Object o, xlG d, int depth, Set<Object> seen, List<Object> out) {
+   static void fields(Object o, xlG d, int depth, Set<Object> seen, List<Object> out) {
       for (Class<?> c = o.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
          for (java.lang.reflect.Field f : c.getDeclaredFields()) {
             if (java.lang.reflect.Modifier.isStatic(f.getModifiers()) || f.getType().isPrimitive()
@@ -400,7 +406,7 @@ final class Mutate {
       }
    }
 
-   private static void consider(Object v, xlG d, int depth, Set<Object> seen, List<Object> out) {
+   static void consider(Object v, xlG d, int depth, Set<Object> seen, List<Object> out) {
       if (!(v instanceof com.bitwig.ramona.core.AVL) || v instanceof bDH || !seen.add(v) || !below(v, d)) {
          return;
       }
@@ -412,7 +418,7 @@ final class Mutate {
    }
 
    /** The settings inside a device's part, looked for among its fields a few levels down (not nested devices'). */
-   private static void partSettings(Object o, xlG d, int depth, Set<Object> seen, List<Object> out) {
+   static void partSettings(Object o, xlG d, int depth, Set<Object> seen, List<Object> out) {
       if (!(o instanceof com.bitwig.ramona.core.AVL) || o instanceof xlG || o instanceof IPO || o instanceof xJ
          || depth > 4 || !seen.add(o) || !below(o, d)) {
          return;
@@ -450,7 +456,7 @@ final class Mutate {
    }
 
    /** Whether v sits inside device d (its nearest device above is d). */
-   private static boolean below(Object v, xlG d) {
+   static boolean below(Object v, xlG d) {
       try {
          return ((com.bitwig.ramona.core.AVL) v).IwV(xlG.class) == d;
       } catch (Throwable t) {
@@ -459,7 +465,7 @@ final class Mutate {
    }
 
    /** A device's parameters: Bitwig's devices from their definition, plug-ins from what they report. */
-   private static List<Object> parameters(xlG d) {
+   static List<Object> parameters(xlG d) {
       try {
          if (d instanceof cEc plugin) {
             // a plug-in's settings are in several of Bitwig's lists (the ones it shows, the ones it has
@@ -509,7 +515,16 @@ final class Mutate {
       return List.of();
    }
 
-   private static void mutateDevice(xlG d, Amount amount, Random rnd, int[] moved, int[] seen, boolean keepTone) {
+   static void mutateDevice(xlG d, Amount amount, Random rnd, int[] moved, int[] seen, boolean keepTone) {
+      mutateDevice(d, amount, rnd, moved, seen, keepTone, 1.0, null);
+   }
+
+   /**
+    * Moves a device's settings; {@code scale} shrinks how many and how far (1 is the amount's own), and each
+    * setting's old value goes in {@code was} (when given) so the moves can be taken back.
+    */
+   static void mutateDevice(xlG d, Amount amount, Random rnd, int[] moved, int[] seen, boolean keepTone, double scale,
+      java.util.Map<bDH, Object> was) {
       for (Object p : parameters(d)) {
          if (!(p instanceof bDH param)) {
             continue;
@@ -519,11 +534,17 @@ final class Mutate {
             continue;
          }
          seen[0]++;
-         if (rnd.nextDouble() >= amount.share) {
+         if (rnd.nextDouble() >= amount.share * Math.min(1, 0.5 + scale / 2)) {
             continue;
          }
          try {
-            if (move(param, name, amount, rnd)) {
+            if (was != null && !was.containsKey(param)) {
+               Object v = value(param);
+               if (v != null) {
+                  was.put(param, v);
+               }
+            }
+            if (move(param, name, amount, rnd, scale)) {
                moved[0]++;
             }
          } catch (Throwable t) {
@@ -540,7 +561,7 @@ final class Mutate {
    private static final Pattern RUNAWAY = Pattern.compile("(?i)(feedback|regen|resonan|^res$|^reso|^q$)");
 
    /** A new value kept safe for its kind: never louder, a little more drive, feedback that can't run away. */
-   private static double safe(String name, double v, double n, double lo, double hi) {
+   static double safe(String name, double v, double n, double lo, double hi) {
       String t = name == null ? "" : name.trim();
       double span = hi - lo;
       if (LOUDER.matcher(t).find() && !t.toLowerCase(Locale.ROOT).contains("reduction")) {
@@ -556,12 +577,47 @@ final class Mutate {
    }
 
    /** Moves one setting; true if it changed. */
-   private static boolean move(bDH p, String name, Amount amount, Random rnd) {
+   static boolean move(bDH p, String name, Amount amount, Random rnd) {
+      return move(p, name, amount, rnd, 1.0);
+   }
+
+   /** A setting's value as it is now (a number, or true/false for a switch), or null. */
+   static Object value(bDH p) {
+      try {
+         if (p instanceof EBm plugin) {
+            return plugin.hUR();
+         }
+         if (p instanceof Opy num) {
+            return num.iCS();
+         }
+         if (p instanceof Qe onOff) {
+            return onOff.Grk();
+         }
+      } catch (Throwable ignored) {
+      }
+      return null;
+   }
+
+   /** Puts a setting back to a value {@link #value} gave. */
+   static void restore(bDH p, Object v) {
+      try {
+         if (p instanceof EBm plugin && v instanceof Double d) {
+            plugin.Ucl(d);
+         } else if (p instanceof Opy num && v instanceof Double d) {
+            num.d_(d);
+         } else if (p instanceof Qe onOff && v instanceof Boolean b && onOff.Grk() != b) {
+            onOff.MRY(b);
+         }
+      } catch (Throwable ignored) {
+      }
+   }
+
+   static boolean move(bDH p, String name, Amount amount, Random rnd, double scale) {
       if (p instanceof EBm plugin) {   // plug-in parameter, 0..1
          aL r = plugin.brP();
          double lo = r == null ? 0 : r.wGc(), hi = r == null ? 1 : r.qoU();
          double v = plugin.hUR();
-         double n = safe(name, v, next(v, lo, hi, amount, rnd), lo, hi);
+         double n = safe(name, v, next(v, lo, hi, amount, rnd, scale), lo, hi);
          if (n != v) {
             plugin.Ucl(n);
             return true;
@@ -578,7 +634,7 @@ final class Mutate {
             return false;
          }
          double v = num.iCS();
-         double n = safe(name, v, next(v, lo, hi, amount, rnd), lo, hi);
+         double n = safe(name, v, next(v, lo, hi, amount, rnd, scale), lo, hi);
          if (n != v) {
             num.d_(n);
             return true;
@@ -586,7 +642,7 @@ final class Mutate {
          return false;
       }
       if (p instanceof Qe onOff) {     // on/off switch
-         if (rnd.nextDouble() < amount.flip / Math.max(amount.share, 0.01)) {
+         if (rnd.nextDouble() < scale * amount.flip / Math.max(amount.share, 0.01)) {
             onOff.MRY(!onOff.Grk());
             return true;
          }
@@ -594,13 +650,13 @@ final class Mutate {
       return false;   // stepped choices (filter types, waveforms...): not yet
    }
 
-   private static double next(double v, double lo, double hi, Amount amount, Random rnd) {
+   static double next(double v, double lo, double hi, Amount amount, Random rnd, double scale) {
       double span = hi - lo;
       double n;
-      if (rnd.nextDouble() < amount.jump) {
+      if (rnd.nextDouble() < amount.jump * scale) {
          n = lo + rnd.nextDouble() * span;
       } else {
-         n = v + rnd.nextGaussian() * amount.spread * span;
+         n = v + rnd.nextGaussian() * amount.spread * scale * span;
       }
       return Math.max(lo, Math.min(hi, n));
    }
@@ -616,7 +672,7 @@ final class Mutate {
    /** Settings that set the notes' pitch: left alone when the mutation keeps the tone. */
    private static final Pattern TONE = Pattern.compile("(?i)(tun(e|ing)|transpose|octave|semi|coarse|fine|detune|key\\s*track|^pitch$|root|scale)");
 
-   private static boolean skip(String name, boolean keepTone) {
+   static boolean skip(String name, boolean keepTone) {
       String n = name == null ? "" : name.trim();
       return NEVER.matcher(n).find() || (keepTone && TONE.matcher(n).find());
    }
@@ -625,7 +681,7 @@ final class Mutate {
     * A new device's settings: its recipe first (a glitch kit's starting point), its mix part way where it has one,
     * then a nudge of the rest. A plug-in may not have reported its settings yet: it's done again once it has.
     */
-   private static void settle(xlG d, Pool.Fx fx, Amount amount, Random rnd, Options o, List<xlG> later) {
+   static void settle(xlG d, Pool.Fx fx, Amount amount, Random rnd, Options o, List<xlG> later) {
       List<Pool.Recipe> recipe = fx == null ? List.of() : fx.recipe;
       List<Object> params = parameters(d);
       if (fx != null && fx.plugin() && params.size() < 2) {
@@ -667,7 +723,7 @@ final class Mutate {
    private static final java.util.Map<xlG, Pool.Fx> RECIPES = java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
 
    /** The plug-ins a mutation added, once they have loaded: their settings, as one more undo step. */
-   private static void settleLoaded(List<xlG> devices, g2L project, Amount amount, long seed, Options o) {
+   static void settleLoaded(List<xlG> devices, g2L project, Amount amount, long seed, Options o) {
       NocUndo edit = new NocUndo();
       boolean began = false;
       try {
@@ -716,7 +772,7 @@ final class Mutate {
    }
 
    /** Makes the device and puts it in the chain at {@code at}; null if it couldn't be made. */
-   private static xlG insert(ISf chain, Pool.Fx fx, g2L project, int at, List<String> added) {
+   static xlG insert(ISf chain, Pool.Fx fx, g2L project, int at, List<String> added) {
       xlG d = make(fx, project);
       if (d == null) {
          return null;
@@ -732,7 +788,7 @@ final class Mutate {
    }
 
    /** The chain's devices, top level only. */
-   private static List<xlG> top(ISf chain) {
+   static List<xlG> top(ISf chain) {
       List<xlG> out = new ArrayList<>();
       try {
          for (Object o : new ArrayList<Object>(chain.HL())) {
@@ -745,7 +801,7 @@ final class Mutate {
       return out;
    }
 
-   private static HhZ kind(xlG d) {
+   static HhZ kind(xlG d) {
       try {
          return d.Coi();
       } catch (Throwable t) {
@@ -754,7 +810,7 @@ final class Mutate {
    }
 
    /** The chain's first instrument (note in, audio out), or null on an audio track. */
-   private static xlG instrument(ISf chain) {
+   static xlG instrument(ISf chain) {
       for (xlG d : top(chain)) {
          if (kind(d) == HhZ.Hnt) {
             return d;
@@ -764,11 +820,11 @@ final class Mutate {
    }
 
    /** Devices that hold other devices, route signals or only measure: never replaced. */
-   private static final Pattern KEEP = Pattern.compile("(?i)(chain|layer|selector|split|grid|multiband|xy |receiver|"
+   static final Pattern KEEP = Pattern.compile("(?i)(chain|layer|selector|split|grid|multiband|xy |receiver|"
       + "\\bmod$|tool|tuner|scope|spectrum|meter|analy|test tone|dc offset|hw |limiter|utility|gain)");
 
    /** Replaces some of the chain's effects (Bitwig's and scanned plug-ins, top level) with others of their kind. */
-   private static void replaceEffects(ISf chain, Amount amount, Random rnd, Options o, Set<String> categories,
+   static void replaceEffects(ISf chain, Amount amount, Random rnd, Options o, Set<String> categories,
       List<String> added, List<xlG> later) {
       int max = amount == Amount.LIGHT ? 1 : amount.effects + 1;
       int done = 0;
@@ -813,7 +869,7 @@ final class Mutate {
    }
 
    /** Adds note effects before the instrument (instrument tracks only): Bitwig's, as the installed Bitwig has them. */
-   private static void addNoteEffects(ISf chain, Amount amount, Random rnd, Options o, List<String> added) {
+   static void addNoteEffects(ISf chain, Amount amount, Random rnd, Options o, List<String> added) {
       xlG instrument = instrument(chain);
       if (instrument == null) {
          Mutation.log("Track mutation: no instrument on the track, so no note effects", null);
@@ -842,7 +898,7 @@ final class Mutate {
    }
 
    /** Sometimes one of the note effect's presets (an arpeggio pattern, a strum...) rather than its default. */
-   private static AxS notePreset(Catalog.Dev dev, Random rnd) {
+   static AxS notePreset(Catalog.Dev dev, Random rnd) {
       List<Library.Preset> ps = Library.presetsOf(dev.name());
       if (ps.isEmpty() || rnd.nextDouble() < 0.4) {
          return null;
@@ -866,7 +922,7 @@ final class Mutate {
     * Adds a glitch or stutter effect at the end of the chain: a glitch plug-in, a mutation preset or a kit made from
     * Bitwig's devices; on an instrument track sometimes Note Repeats before the instrument instead.
     */
-   private static void addGlitch(ISf chain, Amount amount, Random rnd, Options o, Set<String> categories,
+   static void addGlitch(ISf chain, Amount amount, Random rnd, Options o, Set<String> categories,
       List<String> added, List<xlG> later) {
       xlG instrument = instrument(chain);
       if (instrument != null && o.from.bitwig() && rnd.nextDouble() < 0.3) {
@@ -898,7 +954,7 @@ final class Mutate {
    }
 
    /** Sets a setting to a share of its range. */
-   private static void set(bDH p, double share) {
+   static void set(bDH p, double share) {
       if (p instanceof EBm plugin) {
          aL r = plugin.brP();
          double lo = r == null ? 0 : r.wGc(), hi = r == null ? 1 : r.qoU();
@@ -911,7 +967,7 @@ final class Mutate {
 
    // ------------------------------------------------------------------ new devices
 
-   private static xlG make(Pool.Fx fx, g2L project) {
+   static xlG make(Pool.Fx fx, g2L project) {
       try {
          if (fx.source == Pool.Source.BITWIG) {
             return AxS.lYc(fx.uuid);   // Bitwig's device, with its default preset as the browser loads it
@@ -959,7 +1015,7 @@ final class Mutate {
    }
 
    /** The group (or the project's top level) holding the track, as Bitwig sees it, and its place there. */
-   private static Object[] place(Object track) {
+   static Object[] place(Object track) {
       try {
          if (track instanceof TL t) {
             ruS parent = t.zjb();   // the nearest group above the track; the project's top level at the top
@@ -976,7 +1032,7 @@ final class Mutate {
       return null;
    }
 
-   private static int indexIn(ruS list, Object track) {
+   static int indexIn(ruS list, Object track) {
       try {
          int i = list.FzB((WSA) track);
          if (i >= 0) {
@@ -996,7 +1052,7 @@ final class Mutate {
    }
 
    /** For the log, when the track can't be placed: where Bitwig says it is and what the project holds. */
-   private static String describe(Object track) {
+   static String describe(Object track) {
       StringBuilder b = new StringBuilder();
       try {
          ruS parent = track instanceof TL t ? t.zjb() : null;
@@ -1012,7 +1068,7 @@ final class Mutate {
    }
 
    /** The list holding the track and its place in it: the project's top level or a group, at any depth. */
-   private static Object[] find(ruS list, Object track, int depth) {
+   static Object[] find(ruS list, Object track, int depth) {
       if (list == null || depth > 16) {
          return null;
       }
@@ -1036,7 +1092,7 @@ final class Mutate {
       return null;
    }
 
-   private static Set<Object> snapshot(ruS list) {
+   static Set<Object> snapshot(ruS list) {
       Set<Object> s = Collections.newSetFromMap(new IdentityHashMap<>());
       try {
          for (int i = 0; i < list.ugU(); i++) {
@@ -1061,7 +1117,7 @@ final class Mutate {
    }
 
    /** If Bitwig has named the copy after its instrument again since, names it back (one more undo step). */
-   private static void keepName(Object copy, g2L project, String mutant) {
+   static void keepName(Object copy, g2L project, String mutant) {
       try {
          xJo c = channel(copy);
          if (c == null || mutant.equals(name(copy))) {
@@ -1082,7 +1138,7 @@ final class Mutate {
    }
 
    /** "Name Mutation 1", "Name Mutation 2"... the first number not already in the list. Returns the name. */
-   private static String rename(Object copy, ruS list, String name) {
+   static String rename(Object copy, ruS list, String name) {
       try {
          Set<String> names = new HashSet<>();
          for (int i = 0; i < list.ugU(); i++) {
@@ -1113,7 +1169,7 @@ final class Mutate {
       }
    }
 
-   private static String deviceName(xlG d) {
+   static String deviceName(xlG d) {
       try {
          String n = d.Ai();
          return n == null ? "" : n;
@@ -1122,7 +1178,7 @@ final class Mutate {
       }
    }
 
-   private static String paramName(bDH p) {
+   static String paramName(bDH p) {
       try {
          String n = p.BDm();
          return n == null ? "" : n;

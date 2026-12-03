@@ -31,16 +31,18 @@ final class MutationMenu {
    static final Option REPLACE_EFFECTS = new Option("replace-effects", "Replace Effects", false);
    static final Option NOTE_EFFECTS = new Option("note-effects", "Add Note Effects", false);
    static final Option GLITCH = new Option("glitch", "Add Glitch and Stutter", false);
+   static final Option LISTEN = new Option("listen", "Listen While Mutating (undoes changes that go too far)", true);
    static final Option USE_BITWIG = new Option("use-bitwig", "Use Bitwig's Devices", true);
    static final Option USE_PLUGINS = new Option("use-plugins", "Use My Plug-ins", true);
    static final Option USE_PRESETS = new Option("use-presets", "Use Presets (Bitwig's and Mine)", true);
 
    private static final List<List<Option>> SECTIONS = List.of(
+      List.of(LISTEN),
       List.of(CHANGE_SETTINGS, KEEP_TONE),
       List.of(ADD_EFFECTS, REPLACE_EFFECTS, NOTE_EFFECTS, GLITCH),
       List.of(USE_BITWIG, USE_PLUGINS, USE_PRESETS));
 
-   static final List<Option> ALL = List.of(CHANGE_SETTINGS, KEEP_TONE, ADD_EFFECTS, REPLACE_EFFECTS, NOTE_EFFECTS, GLITCH,
+   static final List<Option> ALL = List.of(LISTEN, CHANGE_SETTINGS, KEEP_TONE, ADD_EFFECTS, REPLACE_EFFECTS, NOTE_EFFECTS, GLITCH,
       USE_BITWIG, USE_PLUGINS, USE_PRESETS);
 
    static void fill(dKW sub) {

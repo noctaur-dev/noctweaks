@@ -1,0 +1,709 @@
+package io.github.noctaur.mutation;
+
+import bitwig.obf.bDH;   // a parameter (any kind)
+import bitwig.obf.xJo;   // a channel
+
+import com.bitwig.flt.document.core.master.device.AxS;   // one of Bitwig's devices
+import com.bitwig.flt.document.core.master.device.ISf;   // a device chain
+import com.bitwig.flt.document.core.master.device.cEc;   // a plug-in device
+import com.bitwig.flt.document.core.master.device.xlG;   // a device
+import com.bitwig.flt.document.core.master.g2L;          // a project
+import com.bitwig.flt.document.core.master.ruS;          // a track list
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Random;
+import java.util.Set;
+import java.util.function.Consumer;
+
+/**
+ * A mutation that listens as it goes. The copy is bounced first (the reference), then each change is made and the
+ * copy bounced again: a change that takes the sound too far for the amount (silent, clipping, much louder or
+ * quieter, a different pitch when the tone is kept, much brighter or duller, noise, a very different decay) is
+ * taken back, and smaller settings moves or another effect are tried instead. Only the copy is ever changed.
+ */
+final class Guided {
+   private Guided() {
+   }
+
+   // ------------------------------------------------------------------ how far each amount may go
+
+   /** How far a change may take the sound from the reference, for one amount. */
+   record Limits(double louderDb, double quieterDb, double brightOct, double noise, double decayOct, double cents,
+         boolean pitchMayGo) {
+   }
+
+   static Limits limits(Mutate.Amount a) {
+      return switch (a) {
+         case LIGHT -> new Limits(1.5, 6, 0.6, 0.08, 1.0, 35, false);
+         case MEDIUM -> new Limits(2.5, 9, 1.0, 0.15, 1.6, 50, false);
+         case STRONG -> new Limits(3.5, 14, 1.7, 0.25, 2.5, 80, true);
+         case WILD -> new Limits(5, 20, 2.6, 0.40, 4.0, 1200, true);
+      };
+   }
+
+   /** Why a sound is too far from the reference for this amount, or null when it fits. */
+   static String judge(Hear.Sound ref, Hear.Sound c, Mutate.Amount amount, boolean keepTone) {
+      if (c == null) {
+         return null;   // couldn't listen: can't judge (logged already)
+      }
+      Limits l = limits(amount);
+      if (ref == null || ref.silent()) {
+         return c.peakDb() > -0.1 ? "clipping" : null;   // nothing to compare with: only keep it from clipping
+      }
+      if (c.silent() || c.rmsDb() < ref.rmsDb() - 30) {
+         return "silent";
+      }
+      if (c.peakDb() > -0.1 && ref.peakDb() <= -0.1) {
+         return String.format(Locale.ROOT, "clipping (peak %.1f dB)", c.peakDb());
+      }
+      double loud = c.rmsDb() - ref.rmsDb();
+      if (loud > l.louderDb()) {
+         return String.format(Locale.ROOT, "%.1f dB louder", loud);
+      }
+      if (-loud > l.quieterDb()) {
+         return String.format(Locale.ROOT, "%.1f dB quieter", -loud);
+      }
+      if (ref.pitchHz() > 0 && (keepTone || !l.pitchMayGo())) {
+         if (c.pitchHz() <= 0) {
+            if (keepTone || amount.ordinal() <= Mutate.Amount.MEDIUM.ordinal()) {
+               return "lost its pitch";
+            }
+         } else {
+            double cents = 1200 * Math.log(c.pitchHz() / ref.pitchHz()) / Math.log(2);
+            double limit = keepTone ? Math.min(l.cents(), 50) : l.cents();
+            if (Math.abs(cents) > limit) {
+               return String.format(Locale.ROOT, "pitch moved %.0f cents", cents);
+            }
+         }
+      }
+      if (ref.brightHz() > 0 && c.brightHz() > 0) {
+         double oct = Math.log(c.brightHz() / ref.brightHz()) / Math.log(2);
+         if (Math.abs(oct) > l.brightOct()) {
+            return String.format(Locale.ROOT, "%.1f octaves %s", Math.abs(oct), oct > 0 ? "brighter" : "duller");
+         }
+      }
+      if (c.flatness() - ref.flatness() > l.noise()) {
+         return String.format(Locale.ROOT, "noisier (%.2f to %.2f)", ref.flatness(), c.flatness());
+      }
+      if (ref.decayMs() > 20 && c.decayMs() > 20) {
+         double oct = Math.log(c.decayMs() / ref.decayMs()) / Math.log(2);
+         if (Math.abs(oct) > l.decayOct()) {
+            return String.format(Locale.ROOT, "decay %.0f ms to %.0f ms", ref.decayMs(), c.decayMs());
+         }
+      }
+      return null;
+   }
+
+   // ------------------------------------------------------------------ one mutation at a time
+
+   private static final ArrayDeque<Runnable> QUEUE = new ArrayDeque<>();
+   private static boolean running;
+
+   /** Mutates the copy, listening as it goes; mutations asked for while one runs wait their turn. */
+   static void run(Object copy, g2L project, ruS list, String name, Mutate.Amount amount, long seed) {
+      Runnable job = () -> new Run(copy, project, list, name, amount, seed).start();
+      synchronized (QUEUE) {
+         if (running) {
+            QUEUE.add(job);
+            return;
+         }
+         running = true;
+      }
+      job.run();
+   }
+
+   private static void next() {
+      Runnable job;
+      synchronized (QUEUE) {
+         job = QUEUE.poll();
+         if (job == null) {
+            running = false;
+            return;
+         }
+      }
+      job.run();
+   }
+
+   // ------------------------------------------------------------------ the steps
+
+   /** One change to the copy, which can be taken back. */
+   private abstract static class Step {
+      final String kind;
+      int tries;
+      String kept;   // what it did, for the summary, once kept
+
+      Step(String kind) {
+         this.kind = kind;
+      }
+
+      /** Makes the change; false when there was nothing to do (then it isn't listened to). */
+      abstract boolean apply(Run r);
+
+      /** A plug-in just added: wait for it to load before its settings are set and it's listened to. */
+      boolean loading() {
+         return false;
+      }
+
+      /** Once a new plug-in has loaded: its settings. */
+      void loaded(Run r) {
+      }
+
+      /** Takes the change back. */
+      abstract void revert(Run r);
+
+      /** After a kept change: anything left to tidy (an effect replaced is taken out only now). */
+      void keep(Run r) {
+      }
+
+      /** Whether to try again after a change was taken back. */
+      boolean again() {
+         return false;
+      }
+   }
+
+   /** The settings of every device on the copy; tried again with smaller moves when they go too far. */
+   private static final class Settings extends Step {
+      private static final double[] SCALES = { 1.0, 0.5, 0.25 };
+      private final Map<bDH, Object> was = new IdentityHashMap<>();
+      int moved, seen;
+
+      Settings() {
+         super("settings");
+      }
+
+      @Override
+      boolean apply(Run r) {
+         was.clear();
+         int[] m = { 0 }, s = { 0 };
+         double scale = SCALES[Math.min(tries, SCALES.length - 1)];
+         Set<Object> walked = Collections.newSetFromMap(new IdentityHashMap<>());
+         Mutate.walk(r.chain, 0, walked, d -> Mutate.mutateDevice(d, r.amount, r.rnd, m, s, r.o.keepTone, scale, was));
+         moved = m[0];
+         seen = s[0];
+         kept = moved + " settings" + (scale < 1 ? " (smaller moves)" : "");
+         return moved > 0;
+      }
+
+      @Override
+      void revert(Run r) {
+         for (Map.Entry<bDH, Object> e : was.entrySet()) {
+            Mutate.restore(e.getKey(), e.getValue());
+         }
+         was.clear();
+      }
+
+      @Override
+      boolean again() {
+         return tries < SCALES.length;
+      }
+   }
+
+   /** A new device somewhere in the chain; another one is tried when it goes too far. */
+   private abstract static class Add extends Step {
+      final int maxTries;
+      xlG device;
+      Pool.Fx fx;
+      final Set<String> rejected = new HashSet<>();
+
+      Add(String kind, int maxTries) {
+         super(kind);
+         this.maxTries = maxTries;
+      }
+
+      @Override
+      boolean loading() {
+         return device instanceof cEc && fx != null && fx.plugin() && Mutate.parameters(device).size() < 2;
+      }
+
+      @Override
+      void loaded(Run r) {
+         List<xlG> still = new ArrayList<>();
+         Mutate.settle(device, fx, r.amount, r.rnd, r.o, still);
+         if (!still.isEmpty()) {
+            Mutation.log("Track mutation: " + fx + " reported no settings to Bitwig; left as it loads", null);
+         }
+      }
+
+      @Override
+      void revert(Run r) {
+         if (device != null) {
+            try {
+               r.chain.cfM(device);   // take it out again
+            } catch (Throwable t) {
+               Mutation.log("Track mutation: couldn't take " + kept + " out again", t);
+            }
+            if (fx != null) {
+               rejected.add(fx.name);
+            }
+            device = null;
+         }
+      }
+
+      @Override
+      boolean again() {
+         return tries < maxTries;
+      }
+   }
+
+   /** An effect at the end of the chain, of a kind the amount allows. */
+   private static final class Effect extends Add {
+      Effect() {
+         super("effect", 3);
+      }
+
+      @Override
+      boolean apply(Run r) {
+         for (int i = 0; i < 6; i++) {
+            Pool.Fx f = Pool.pick(r.rnd, r.o.from, r.categories, false, Mutate.allowed(r.amount));
+            if (f == null) {
+               return false;
+            }
+            if (rejected.contains(f.name) || r.used.contains(f.name)) {
+               continue;
+            }
+            List<String> added = new ArrayList<>();
+            xlG d = Mutate.insert(r.chain, f, r.project, r.chain.HL().size(), added);
+            if (d == null) {
+               rejected.add(f.name);
+               continue;
+            }
+            device = d;
+            fx = f;
+            kept = f.toString();
+            if (!loading()) {
+               Mutate.settle(d, f, r.amount, r.rnd, r.o, new ArrayList<>());
+            }
+            return true;
+         }
+         return false;
+      }
+
+      @Override
+      void keep(Run r) {
+         r.categories.add(fx.category);
+         r.used.add(fx.name);
+      }
+   }
+
+   /** A glitch or stutter effect at the end of the chain. */
+   private static final class Glitch extends Add {
+      Glitch() {
+         super("glitch", 3);
+      }
+
+      @Override
+      boolean apply(Run r) {
+         for (int i = 0; i < 6; i++) {
+            Pool.Fx f = Pool.pick(r.rnd, r.o.from, r.categories, true);
+            if (f == null) {
+               return false;
+            }
+            if (rejected.contains(f.name) || r.used.contains(f.name)) {
+               continue;
+            }
+            xlG d = Mutate.insert(r.chain, f, r.project, r.chain.HL().size(), new ArrayList<>());
+            if (d == null) {
+               rejected.add(f.name);
+               continue;
+            }
+            device = d;
+            fx = f;
+            kept = f.toString();
+            if (!loading()) {
+               Mutate.settle(d, f, r.amount, r.rnd, r.o, new ArrayList<>());
+            }
+            return true;
+         }
+         return false;
+      }
+
+      @Override
+      void keep(Run r) {
+         r.categories.add(fx.category);
+         r.used.add(fx.name);
+      }
+   }
+
+   /** A note effect just before the instrument. */
+   private static final class NoteEffect extends Add {
+      NoteEffect() {
+         super("note effect", 2);
+      }
+
+      @Override
+      boolean apply(Run r) {
+         xlG instrument = Mutate.instrument(r.chain);
+         if (instrument == null) {
+            return false;
+         }
+         for (int i = 0; i < 6; i++) {
+            Catalog.Dev dev = Catalog.pick(r.rnd, r.amount.noteTier, r.o.keepTone);
+            if (dev == null) {
+               return false;
+            }
+            if (rejected.contains(dev.name()) || r.used.contains(dev.name())) {
+               continue;
+            }
+            try {
+               AxS d = Mutate.notePreset(dev, r.rnd);
+               if (d == null) {
+                  d = AxS.lYc(dev.uuid());
+               }
+               r.chain.cfM(d, Math.max(0, r.chain.HL().indexOf(instrument)));
+               device = d;
+               fx = null;
+               kept = dev.toString();
+               rejected.add(dev.name());   // not tried twice, kept or not
+               r.used.add(dev.name());
+               Mutate.settle(d, null, r.amount, r.rnd, r.o, new ArrayList<>());
+               return true;
+            } catch (Throwable t) {
+               Mutation.log("Track mutation: could not add " + dev, t);
+               rejected.add(dev.name());
+            }
+         }
+         return false;
+      }
+   }
+
+   /**
+    * One of the chain's effects replaced by another of its kind. The old one comes out and the new one goes in its
+    * place; if the new one goes too far, the old one goes back exactly where it was.
+    */
+   private static final class Replace extends Add {
+      private final xlG old;
+      private final String oldName;
+      private int at = -1;
+
+      Replace(xlG old) {
+         super("replace", 2);
+         this.old = old;
+         this.oldName = Mutate.deviceName(old);
+      }
+
+      @Override
+      boolean apply(Run r) {
+         at = r.chain.HL().indexOf(old);
+         if (at < 0) {
+            return false;
+         }
+         String category = Pool.category(oldName);
+         for (int i = 0; i < 4; i++) {
+            Pool.Fx f = Pool.like(r.rnd, r.o.from, category, oldName);
+            if (f == null && r.amount.ordinal() >= Mutate.Amount.STRONG.ordinal()) {
+               f = Pool.pick(r.rnd, r.o.from, r.categories, false);
+            }
+            if (f == null) {
+               return false;
+            }
+            if (rejected.contains(f.name)) {
+               continue;
+            }
+            xlG made = Mutate.make(f, r.project);
+            if (made == null) {
+               rejected.add(f.name);
+               continue;
+            }
+            try {
+               r.chain.cfM(old);          // the old effect out (kept, to go back if need be)
+               r.chain.cfM(made, at);     // the new one in its place
+            } catch (Throwable t) {
+               Mutation.log("Track mutation: could not replace " + oldName, t);
+               return false;
+            }
+            device = made;
+            fx = f;
+            kept = f + " in place of " + oldName;
+            if (!loading()) {
+               Mutate.settle(made, f, r.amount, r.rnd, r.o, new ArrayList<>());
+            }
+            return true;
+         }
+         return false;
+      }
+
+      @Override
+      void revert(Run r) {
+         super.revert(r);
+         try {
+            if (r.chain.HL().indexOf(old) < 0) {
+               r.chain.cfM(old, Math.max(0, Math.min(at, r.chain.HL().size())));   // back where it was
+            }
+         } catch (Throwable t) {
+            Mutation.log("Track mutation: couldn't put " + oldName + " back", t);
+         }
+      }
+
+      @Override
+      void keep(Run r) {
+         r.categories.add(fx.category);
+      }
+   }
+
+   // ------------------------------------------------------------------ a run
+
+   private static final class Run {
+      final Object copy;
+      final g2L project;
+      final ruS list;
+      final String name;
+      final Mutate.Amount amount;
+      final long seed;
+      final Random rnd;
+      final Mutate.Options o;
+      final Set<String> categories = new HashSet<>();
+      final Set<String> used = new HashSet<>();
+      final List<String> kept = new ArrayList<>();
+      final Map<String, Integer> undone = new LinkedHashMap<>();
+      ISf chain;
+      Listen.Session session;
+      Hear.Sound reference;
+      List<Step> steps;
+      int index, bounces;
+      long started;
+
+      Run(Object copy, g2L project, ruS list, String name, Mutate.Amount amount, long seed) {
+         this.copy = copy;
+         this.project = project;
+         this.list = list;
+         this.name = name;
+         this.amount = amount;
+         this.seed = seed;
+         this.rnd = new Random(seed);
+         this.o = new Mutate.Options(project);
+      }
+
+      void start() {
+         started = System.currentTimeMillis();
+         try {
+            xJo channel = Mutate.channel(copy);
+            chain = channel == null ? null : channel.KAS();
+         } catch (Throwable t) {
+            chain = null;
+         }
+         if (chain == null) {
+            Mutation.log("Track mutation: the copy has no device chain", null);
+            finish();
+            return;
+         }
+         session = Listen.Session.open(copy, "Mutate Track (listening)");
+         if (session == null) {
+            Mutation.log("Track mutation: can't listen to " + name + "; mutating without listening", null);
+            unguided();
+            return;
+         }
+         status("listening to the copy");
+         hear(sound -> {
+            if (sound == null) {
+               Mutation.log("Track mutation: couldn't hear the copy of " + name + "; mutating without listening", null);
+               session.close("Mutate Track (listening done)");
+               session = null;
+               unguided();
+               return;
+            }
+            reference = sound;
+            Mutation.log("Track mutation: reference for " + name + ": " + sound
+               + (sound.silent() ? " (silent at middle C: only clipping is checked)" : ""), null);
+            plan();
+            index = 0;
+            step();
+         });
+      }
+
+      /** Listening isn't possible: the mutation as before. */
+      private void unguided() {
+         try {
+            Mutate.mutate(copy, project, list, name, amount, seed);
+         } finally {
+            Guided.next();
+         }
+      }
+
+      private void plan() {
+         steps = new ArrayList<>();
+         for (xlG d : Mutate.top(chain)) {
+            categories.add(Pool.category(Mutate.deviceName(d)));
+         }
+         if (o.change) {
+            steps.add(new Settings());
+         }
+         if (o.replace) {
+            int max = amount == Mutate.Amount.LIGHT ? 1 : amount.effects + 1;
+            for (xlG d : Mutate.top(chain)) {
+               if (steps.stream().filter(s -> s instanceof Replace).count() >= max) {
+                  break;
+               }
+               String n = Mutate.deviceName(d);
+               boolean effect = Mutate.kind(d) == bitwig.obf.HhZ.cfM && !Mutate.KEEP.matcher(n).find()
+                  && (d instanceof AxS || (d instanceof cEc && Pool.isPluginEffect(n)));
+               if (effect && rnd.nextDouble() < amount.replace) {
+                  steps.add(new Replace(d));
+               }
+            }
+         }
+         if (o.noteEffects) {
+            int n = amount == Mutate.Amount.WILD ? 1 + rnd.nextInt(2) : 1;
+            for (int i = 0; i < n; i++) {
+               steps.add(new NoteEffect());
+            }
+         }
+         if (o.glitch) {
+            int n = amount == Mutate.Amount.WILD ? 1 + rnd.nextInt(2) : 1;
+            for (int i = 0; i < n; i++) {
+               steps.add(new Glitch());
+            }
+         }
+         if (o.addEffects) {
+            int n = switch (amount) {
+               case LIGHT -> 0;
+               case MEDIUM -> rnd.nextDouble() < 0.6 ? 1 : 0;
+               case STRONG -> 1;
+               case WILD -> 1 + rnd.nextInt(2);
+            };
+            for (int i = 0; i < n; i++) {
+               steps.add(new Effect());
+            }
+         }
+         // a track with few settings to move (a plug-in that shows Bitwig only a few) gets an effect more, so
+         // that Light and Medium are still heard: decided after the settings step (see step())
+      }
+
+      private boolean extraChecked;
+
+      private void step() {
+         if (index >= steps.size()) {
+            if (!extraChecked && o.addEffects) {
+               extraChecked = true;
+               Settings s = (Settings) steps.stream().filter(x -> x instanceof Settings).findFirst().orElse(null);
+               if (s == null || s.seen < 8) {
+                  steps.add(new Effect());
+                  step();
+                  return;
+               }
+            }
+            finish();
+            return;
+         }
+         Step s = steps.get(index);
+         s.tries++;
+         status(s.kind + (steps.size() > 1 ? " (" + (index + 1) + " of " + steps.size() + ")" : ""));
+         boolean changed = edit("Mutate Track", () -> s.apply(this));
+         if (!changed) {
+            index++;
+            step();
+            return;
+         }
+         if (s.loading()) {
+            waitLoaded(s, 0);
+         } else {
+            check(s);
+         }
+      }
+
+      /** A plug-in just added: up to five seconds for it to load and report its settings. */
+      private void waitLoaded(Step s, int waited) {
+         if (!s.loading() || waited >= 5000) {
+            edit("Mutate Track (new plug-in)", () -> {
+               s.loaded(this);
+               return true;
+            });
+            check(s);
+            return;
+         }
+         Mutate.later(250, () -> waitLoaded(s, waited + 250));
+      }
+
+      private void check(Step s) {
+         // a moment for the change to reach the audio engine (and a plug-in's own process) before the bounce
+         Mutate.later(200, () -> hear(sound -> {
+            String why = judge(reference, sound, amount, o.keepTone);
+            if (why == null) {
+               edit("Mutate Track", () -> {
+                  s.keep(this);
+                  return true;
+               });
+               kept.add(s.kept);
+               index++;
+               step();
+               return;
+            }
+            Mutation.log("Track mutation: " + s.kept + " took it too far (" + why + "); taken back", null);
+            undone.merge(s.kind, 1, Integer::sum);
+            edit("Mutate Track (taken back)", () -> {
+               s.revert(this);
+               return true;
+            });
+            if (!s.again()) {
+               index++;
+            }
+            step();
+         }));
+      }
+
+      private void hear(Consumer<Hear.Sound> then) {
+         bounces++;
+         session.hear("Mutating " + name + "…", then);
+      }
+
+      private void finish() {
+         try {
+            if (session != null) {
+               session.close("Mutate Track (listening done)");
+            }
+            String mutant = Mutate.rename(copy, list, name);
+            if (mutant != null) {
+               Mutate.later(800, () -> Mutate.keepName(copy, project, mutant));
+            }
+            long ms = System.currentTimeMillis() - started;
+            String did = kept.isEmpty() ? "nothing that fit" : String.join(", ", kept);
+            String back = undone.isEmpty() ? "" : "; taken back: " + undone.entrySet().stream()
+               .map(e -> e.getValue() + " " + e.getKey()).reduce((a, b) -> a + ", " + b).orElse("");
+            Mutation.log(String.format(Locale.ROOT, "Track mutation: %s mutation of %s (seed %d), listened %d times in %.1f s: %s%s",
+               amount.label, name, seed, bounces, ms / 1000.0, did, back), null);
+            Mutate.lastSummary = amount.label + ": " + did + (undone.isEmpty() ? "" : " (" + undone.values().stream()
+               .mapToInt(Integer::intValue).sum() + " taken back)");
+         } catch (Throwable t) {
+            Mutation.log("Track mutation: finishing", t);
+         } finally {
+            Guided.next();
+         }
+      }
+
+      private void status(String what) {
+         Mutate.lastSummary = "Mutating " + name + "… " + what;
+      }
+
+      /** One undo step around a change. */
+      private boolean edit(String stepName, java.util.function.BooleanSupplier change) {
+         NocUndo edit = new NocUndo();
+         boolean began = false;
+         try {
+            began = edit.cfM(project, stepName);
+         } catch (Throwable t) {
+            Mutation.log("Track mutation: could not start an undo step", t);
+         }
+         try {
+            return change.getAsBoolean();
+         } catch (Throwable t) {
+            Mutation.log("Track mutation: " + stepName, t);
+            return false;
+         } finally {
+            if (began) {
+               try {
+                  edit.MRY();
+               } catch (Throwable t) {
+                  Mutation.log("Track mutation: could not finish the undo step", t);
+               }
+            }
+         }
+      }
+   }
+}

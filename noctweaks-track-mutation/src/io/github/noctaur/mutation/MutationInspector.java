@@ -35,7 +35,7 @@ public final class MutationInspector implements InspectorProvider {
    private static final String[] SOURCE_LABELS = { "All", "Bitwig", "Plug-ins", "Presets", "Bitwig + Presets",
       "Bitwig + Plug-ins", "Plug-ins + Presets" };
 
-   /** Six short rows (the options folded together), so the block stays short in the Inspector. */
+   /** Seven short rows (the options folded together), so the block stays short in the Inspector. */
    private static Object rows(BlockContext c) {
       return Rows.column(
          Rows.choice(c, "Settings", new String[] { "Off", "Keep tone", "Any" }, MutationInspector::settings,
@@ -44,6 +44,7 @@ public final class MutationInspector implements InspectorProvider {
             MutationInspector::setEffects).row(),
          onOff(c, "Note FX", MutationMenu.NOTE_EFFECTS),
          onOff(c, "Glitch", MutationMenu.GLITCH),
+         onOff(c, "Listen", MutationMenu.LISTEN),
          Rows.choice(c, "Sources", SOURCE_LABELS, MutationInspector::sources, MutationInspector::setSources).row(),
          Rows.text(c, "Last", () -> Mutate.lastSummary.isEmpty() ? "Right-click a track > Mutate Track" : Mutate.lastSummary));
    }
