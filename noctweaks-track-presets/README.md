@@ -3,6 +3,11 @@
 Part of **NocTweaks** by noctaur. Save whole tracks as presets and add them back into any project.
 **Experimental.**
 
+> [!NOTE]
+> **Retired for Bitwig 6.2 and later.** Bitwig 6.2 adds track presets of its own, so this mod isn't being
+> developed further. It stays here for Bitwig 6.1.7, where 0.3.0 is the last version. Any later work will be
+> small tweaks to Bitwig's own track presets rather than this mod.
+
 **[Download the latest release](https://github.com/noctaur-dev/noctweaks/releases/tag/noctweaks-track-presets-0.3.0)** (0.3.0), then add the zip in Patchbay with *Add Mod…*.
 
 ▶ [Watch the full showcase](https://github.com/noctaur-dev/noctweaks/blob/main/noctweaks-track-presets/images/tp-showcase.mp4) (1 minute video)
