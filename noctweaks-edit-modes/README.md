@@ -11,8 +11,13 @@ replaces Bitwig's hold-to-open button, with a setting to keep the button too. Th
 
 Bitwig 6 hides the editor's edit modes behind a hold-to-open button in the editor's bottom-left corner: the
 note expressions in the piano roll, and Stretch, Gain, Pan, Transpose, Formant and Onsets in the audio
-editor. This mod replaces that button with a strip of buttons, so each mode is one click away. A lit button
+editor. This mod replaces that button with one button per mode, so each mode is one click away. A lit button
 is the mode that's on; click it again to switch edit mode off.
+
+The buttons look and behave like the editor's own Snap and Auto-Fades buttons: dimmed while off, lit while
+on, with Bitwig's name for each mode as the tooltip. Hovering one shows it in the info bar the way Bitwig's
+toggles do (**GAIN** On), plus the mode's keyboard shortcut in square brackets when the active shortcut
+preset has one (**GAIN** On [G]).
 
 To keep Bitwig's own hold-to-open button as well, untick **Settings > User Interface > Edit Modes Strip >
 Hide the hold-to-open mode button**.
@@ -25,7 +30,9 @@ It works the same in the audio editor, with Stretch, Gain, Pan, Transpose, Forma
 
 ## Notes
 
-- The strip uses Bitwig's own segmented buttons, bound to the same setting as the original button.
+- The buttons drive Bitwig's own mode button, so clicking one is the same as picking the mode from its menu.
+- The shortcut comes from the keys the mode's action has in the active preset (Settings > Shortcuts, "Toggle
+  Edit Note Gain" and so on). Velocity, Release Velocity and Chance have no action, so no shortcut.
 - The setting needs Patchbay's **Settings** framework, part of Patchbay.
 - Thanks to [Dimik2](https://github.com/Dimik2) for the on/off fix and hiding the original button.
 - Built against Bitwig 6.1.4, Patchbay's reference version, so Patchbay can run it on every Bitwig version it

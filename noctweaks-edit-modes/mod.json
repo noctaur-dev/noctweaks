@@ -5,7 +5,7 @@
     "name": "Editor: Edit Modes Strip",
     "version": "0.3.0",
     "author": "noctaur",
-    "description": "Shows the editor's edit modes (note expressions, or the audio editor's Stretch, Gain, Pan and so on) as a strip of buttons in place of the hold-to-open mode button, so each one is a single click away; click the lit mode to switch edit mode off. Settings > User Interface > Edit Modes Strip can keep Bitwig's own button too.",
+    "description": "Shows the editor's edit modes (note expressions, or the audio editor's Stretch, Gain, Pan and so on) as native buttons in place of the hold-to-open mode button, so each one is a single click away; click the lit mode to switch edit mode off. Settings > User Interface > Edit Modes Strip can keep Bitwig's own button too.",
     "area": "Editor",
     "documentation": "readme",
     "tags": [
