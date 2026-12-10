@@ -2,10 +2,16 @@ Video Track
 
 Part of **NocTweaks** by noctaur.
 
-**[Download the latest release](https://github.com/noctaur-dev/noctweaks/releases/tag/noctweaks-video-0.1.3)** (0.1.3), then add the zip in Patchbay with *Add Mod…*,
+**[Download the latest release](https://github.com/noctaur-dev/noctweaks/releases/tag/noctweaks-video-0.1.4)** (0.1.4), then add the zip in Patchbay with *Add Mod…*,
 or install **Video Track** from the [Patchbay Launcher](https://github.com/arius77R/patchbay-launcher)'s Mods
 list. One zip for every computer: Windows, macOS (Apple silicon and Intel) and Linux, with ffmpeg included (see
 [ffmpeg and mpv](#ffmpeg-and-mpv)).
+
+**New in 0.1.4:** macOS fixes (the AV track icon's size and place on Retina screens), one film icon throughout, the
+video's file name at the top of the clip's Video menu and *Remove Video from All Its Clips*, and a more native
+detached window: Bitwig's own window header with the pin in it, titled with the clip's name, sized to the video's
+shape (on macOS it keeps that shape while you resize it). New action: *Toggle Video Window*. Thanks to
+[Dimik2](https://github.com/Dimik2) ([#6](https://github.com/noctaur-dev/noctweaks/pull/6)).
 
 ▶ [Watch the full showcase](https://github.com/noctaur-dev/noctweaks/blob/main/noctweaks-video/images/vid-showcase.mp4) (2½ minute video)
 

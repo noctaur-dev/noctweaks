@@ -2,7 +2,11 @@
 
 Part of **NocTweaks** by noctaur.
 
-**[Download the latest release](https://github.com/noctaur-dev/noctweaks/releases/tag/noctweaks-edit-modes-0.3.0)** (0.3.0), then add the zip in Patchbay with *Add Mod…*.
+**[Download the latest release](https://github.com/noctaur-dev/noctweaks/releases/tag/noctweaks-edit-modes-0.4.0)** (0.4.0), then add the zip in Patchbay with *Add Mod…*.
+
+**New in 0.4.0:** the modes are native buttons in the editor's side column, under Bitwig's mode button and styled
+like its Snap and Follow Playback buttons, with Bitwig's names as tooltips and each mode's shortcut in the info bar.
+Thanks to [Dimik2](https://github.com/Dimik2) ([#5](https://github.com/noctaur-dev/noctweaks/pull/5)).
 
 **New in 0.3.0:** click the lit mode to switch edit mode off, and a mode to switch it back on; the strip now
 replaces Bitwig's hold-to-open button, with a setting to keep the button too. Thanks to
