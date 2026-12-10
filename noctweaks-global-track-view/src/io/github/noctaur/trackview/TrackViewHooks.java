@@ -68,6 +68,16 @@ public final class TrackViewHooks {
       return TrackLayers.editLayout(content);
    }
 
+   /**
+    * amn.sCA(Z) in 6.1.7: the second window of the "Dual Display (Master/Detail)" profile (dual_monitor_master_detail),
+    * the detail editor over the device chain / mixer, for both of its modes. It doesn't use the Edit screen's layout,
+    * so the Track List panel is added here too.
+    */
+   @Hook(target = alo.class, method = "Hnt(Z)Lakw;", at = At.WRAP_RETURN, id = "track-list-panel-second-display")
+   public static Object trackListPanelSecondDisplay(@Return akw content) {
+      return TrackLayers.editLayout(content);
+   }
+
    // ------------------------------------------------------------------ layer filter for note expressions
    //
    // bpF, bpw, bpy and bpV are the editor's layer kinds. Each visits a layer's note expressions (for painting
