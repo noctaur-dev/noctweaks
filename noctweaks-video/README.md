@@ -51,8 +51,12 @@ it goes on the timeline.
 
 - **Detach the picture.** The panel's **Detach** button opens the picture in a window of its own, in Bitwig's
   style, as well as in the panel. Drag it anywhere (a second screen, beside the piano roll) and resize it. It's
-  **pinned** by default, staying in front of Bitwig while you work in the editor or mixer; **Unpin** makes it
-  an ordinary window and **Pin on Top** pins it again. **Attach** or the window's close button puts it away.
+  **pinned** by default, staying in front of Bitwig while you work in the editor or mixer; the **pin** at the
+  right of its title bar unpins it into an ordinary window and pins it again. **Attach** or the window's close
+  button puts it away. The window is titled with the name of the clip it shows, keeps the video's shape when you
+  resize it, and refits when a video of another shape comes up.
+- **Toggle Video Window** (Settings > Shortcuts, category *Video*, and the Commander): give it a key to open the
+  detached window, bring it in front of Bitwig when it's unpinned and behind, and close it when it's in front.
 
   ![Detaching the picture into its own window](images/vid-detach.gif)
 
@@ -86,8 +90,8 @@ A copy can be deleted once no project uses it; dropping the video again makes it
 
 Right-click a video clip, then **Video**:
 
-- **Video: <name>** shows which video the clip is.
-- **Forget This Video**: its clips become plain audio clips again.
+- The video's file name, as the menu's title.
+- **Remove Video from All Its Clips**: every clip of that video becomes a plain audio clip again.
 - **Detach Video to a Window**: the same window as the panel's Detach button, without opening the panel.
 - **Film Strip**: *Separate from the waveform* (the default) or *Over the waveform*, and its **Opacity Over the
   Waveform** (10 % to 100 %).
@@ -145,9 +149,9 @@ If video clips get their film strip but you don't see the Video panel's button:
 ## Bitwig versions
 
 Built against Bitwig 6.1.4, so Patchbay runs it on 6.0 to 6.1.7 on Windows, macOS and Linux. Tested on Bitwig
-6.1.7 on Windows.
+6.1.7 on Windows and macOS (Apple silicon).
 
-Not currently tested on macOS or Linux. In theory it should work: the Linux zip comes with ffmpeg, so nothing
+Not currently tested on Linux. In theory it should work: the Linux zip comes with ffmpeg, so nothing
 else is needed, or you can install mpv from your package manager with [`install-mpv.sh`](linux/install-mpv.sh)
 (see [ffmpeg and mpv](#ffmpeg-and-mpv) above). The mod finds an installed mpv or ffmpeg in /usr/bin or
 anywhere on the PATH.

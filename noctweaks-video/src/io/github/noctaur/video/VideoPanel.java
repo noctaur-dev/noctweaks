@@ -42,6 +42,21 @@ final class VideoPanel extends dve {
    }
 
    private Runnable onTick;
+   private double aspect;   // the shown video's width / height; 0 while none is shown
+
+   /** Bitwig's zoom where this panel is: pixels per layout unit (2 on a Retina display), as icons are scaled. */
+   double zoom() {
+      try {
+         return com.bitwig.base.geom.MVg.cfM(bbz());
+      } catch (Throwable t) {
+         return 1;
+      }
+   }
+
+   /** The shown video's width / height, 0 while none is shown (the detached window keeps to it). */
+   double aspect() {
+      return aspect;
+   }
 
    /** Something to run on Bitwig's UI thread with each repaint while shown (the Detach button's label). */
    void onTick(Runnable r) {
@@ -260,6 +275,7 @@ final class VideoPanel extends dve {
          }
          frames = null;
          status(-1);
+         aspect = 0;
          return;
       }
       File video = now.link().video();
@@ -269,6 +285,7 @@ final class VideoPanel extends dve {
       if (vs == null) {
          return;
       }
+      aspect = vs[1] > 0 ? vs[0] / (double) vs[1] : 0;
       double fit = Math.min(1, Math.min(960.0 / vs[0], 540.0 / vs[1]));
       int fw = Math.max(2, (int) (vs[0] * fit) & ~1), fh = Math.max(2, (int) (vs[1] * fit) & ~1);
       Frames fr = decoders.get(video);

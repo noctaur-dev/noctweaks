@@ -219,7 +219,7 @@ final class Video {
 
    static void menu(dKW menu, g2L doc, dve widget) {
       menu.ELS();
-      dKW m = menu.Hnt("Video");
+      dKW m = VideoIcons.submenu(menu, "Video");   // with the film icon, as the Video panel's button
       List<Link> l = links;
       if (l.isEmpty()) {
          m.cfM("Drop a video file on a track to add it", () -> {
@@ -259,13 +259,13 @@ final class Video {
       }
       g2L project = doc;
       menu.ELS();
-      dKW m = menu.Hnt("Video");
+      dKW m = VideoIcons.submenu(menu, "Video");   // with the film icon, as the Video panel's button
       Follow.Span span = clips.get(0) instanceof Nbl n ? Follow.span(n) : null;
       if (span != null) {
          Link l = span.link();
-         m.cfM("Video: " + l.video().getName(), () -> {
-         });
-         m.cfM("Forget This Video (its clips become plain audio)", () -> forget(l));
+         m.MRY(l.video().getName());   // the video, as a title row (Bitwig's menu section titles)
+         m.hUR(MenuGap.create());       // and some room under it
+         m.cfM("Remove Video from All Its Clips", () -> forget(l));   // every clip of this sound: they stay, as plain audio
          m.ELS();
          detachItem(m, widget);
          m.ELS();

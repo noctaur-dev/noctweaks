@@ -1,8 +1,12 @@
 {
   "release": 21,
+  "release_overrides": {
+    "io/github/noctaur/video/MacNative.java": 25
+  },
   "kit": true,
   "classpath_mods": [
     "panel-management-framework@0.2.0-dev.2",
-    "preferences-composition-framework@1.0.0"
+    "preferences-composition-framework@1.0.0",
+    "action-menu-composition-framework@0.8.0-dev.1"
   ]
 }

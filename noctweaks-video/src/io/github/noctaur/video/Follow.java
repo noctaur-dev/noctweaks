@@ -34,7 +34,7 @@ final class Follow {
     * video) it starts (seconds).
     */
    record Span(Video.Link link, int track, boolean muted, double start, double end, double playStart, double eventPos,
-               double fileStart) {
+               double fileStart, String name) {
    }
 
    /** What the panel shows now: which video, at what time (seconds). */
@@ -54,6 +54,12 @@ final class Follow {
    }
 
    private static List<Span> spans = List.of();
+   private static volatile String shownClip;
+
+   /** The name of the clip whose video now() last chose, or null (none yet). UI thread. */
+   static String shownClipName() {
+      return shownClip;
+   }
    private static long scannedAt;
    private static Object scannedLinks;
    private static String lastText;
@@ -81,6 +87,7 @@ final class Follow {
          }
          double t = timeAt(doc, s, beats);
          if (t >= 0) {
+            shownClip = s.name();
             return new Now(s.link(), t);
          }
       }
@@ -172,6 +179,20 @@ final class Follow {
 
    private static boolean mutedFailed;
 
+   /** The clip's name as the arranger shows it (gCt().ERO(): its timeline object's name); else the video's file name. */
+   private static String clipName(Nbl clip, Video.Link link) {
+      try {
+         String n = clip.gCt().ERO();
+         if (n != null && !n.isBlank()) {
+            return n;
+         }
+      } catch (Throwable ignored) {
+      }
+      String f = link.video().getName();
+      int dot = f.lastIndexOf('.');
+      return dot > 0 ? f.substring(0, dot) : f;
+   }
+
    /** The clip as a span of its video, or null if it doesn't play a video's sound. */
    static Span span(Nbl clip) {
       return span(clip, -1, false);
@@ -191,7 +212,7 @@ final class Follow {
             Video.Link link = Video.linkForSound(fileOf(ev));
             if (link != null) {
                double start = clip.x3t();
-               return new Span(link, track, muted, start, start + clip.nfq(), clip.dC_(), ev.x3t(), ev.ODA());
+               return new Span(link, track, muted, start, start + clip.nfq(), clip.dC_(), ev.x3t(), ev.ODA(), clipName(clip, link));
             }
          }
       }

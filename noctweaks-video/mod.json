@@ -3,7 +3,7 @@
   "mod": {
     "id": "noctweaks-video",
     "name": "Video Track",
-    "version": "0.1.3",
+    "version": "0.1.4",
     "author": "noctaur",
     "description": "Drop a video file on an arranger track: its sound goes in as an audio clip that is the video, with a film strip (above the waveform or over it), and the picture plays in a Video panel that follows the clips through moves, cuts and trims. The panel's button is in the bottom bar, or with a panel layout mod's view buttons; right-click a video clip > Video > Detach Video to a Window shows the picture without it. Several videos (the highest AV track shows), a detachable window, ffmpeg included for Windows, macOS and Linux (or use your own mpv).",
     "area": "Arranger",
@@ -35,6 +35,11 @@
       "path": "resources/noctweaks-video/video.svg",
       "media_type": "image/svg+xml"
     },
+    "av_track_icon": {
+      "kind": "file",
+      "path": "resources/noctweaks-video/av_track.svg",
+      "media_type": "image/svg+xml"
+    },
     "sounds": {
       "kind": "directory",
       "path": "sounds",
@@ -52,6 +57,12 @@
       "id": "preferences",
       "consumer": "preferences-composition-framework",
       "descriptor": "preferences.properties",
+      "jar": "helper.jar"
+    },
+    {
+      "id": "actions",
+      "consumer": "action-menu-composition-framework",
+      "descriptor": "actions.properties",
       "jar": "helper.jar"
     }
   ]
